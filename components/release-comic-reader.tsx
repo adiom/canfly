@@ -40,7 +40,8 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [showChapterList, setShowChapterList] = useState(false)
   const uiTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const readerRef = useRef<HTMLDivElement>(null)
+  const scrollRef = useRef<HTMLElement>(null)
   const pageRefs = useRef<(HTMLDivElement | null)[]>([])
 
   const progress = allPages.length > 1 ? (currentPage / (allPages.length - 1)) * 100 : 100
@@ -51,33 +52,30 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
     uiTimerRef.current = setTimeout(() => setShowUI(false), 3000)
   }, [])
 
-  // Intersection Observer
-  useEffect(() => {
-    if (allPages.length === 0) return
-    const observers: IntersectionObserver[] = []
-    pageRefs.current.forEach((el, index) => {
-      if (!el) return
-      const obs = new IntersectionObserver(
-        ([entry]) => { if (entry.isIntersecting && entry.intersectionRatio > 0.3) setCurrentPage(index) },
-        { threshold: 0.3 },
-      )
-      obs.observe(el)
-      observers.push(obs)
-    })
-    return () => observers.forEach(obs => obs.disconnect())
-  }, [allPages.length])
+  useEffect(() => () => {
+    if (uiTimerRef.current) clearTimeout(uiTimerRef.current)
+  }, [])
 
-  // Scroll/touch → сброс таймера UI
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return
-    el.addEventListener('scroll', resetUiTimer, { passive: true })
-    el.addEventListener('touchstart', resetUiTimer, { passive: true })
-    return () => { el.removeEventListener('scroll', resetUiTimer); el.removeEventListener('touchstart', resetUiTimer) }
-  }, [resetUiTimer])
+  const handleScroll = () => {
+    const viewport = scrollRef.current
+    if (!viewport) return
+
+    const center = viewport.getBoundingClientRect().top + viewport.clientHeight / 2
+    const pageIndex = pageRefs.current.findIndex(page => page && page.getBoundingClientRect().bottom > center)
+    setCurrentPage(pageIndex === -1 ? allPages.length - 1 : pageIndex)
+    resetUiTimer()
+  }
 
   const scrollToPage = useCallback((index: number) => {
-    pageRefs.current[index]?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    const viewport = scrollRef.current
+    const page = pageRefs.current[index]
+    if (!viewport || !page) return
+
+    const headerPadding = Number.parseFloat(getComputedStyle(viewport).paddingTop)
+    viewport.scrollTo({
+      top: page.offsetTop - Math.max(headerPadding, (viewport.clientHeight - page.offsetHeight) / 2),
+      behavior: 'smooth',
+    })
   }, [])
 
   const scrollToChapter = (chapterIndex: number) => {
@@ -88,7 +86,7 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
 
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
-      containerRef.current?.requestFullscreen().catch(() => {})
+      readerRef.current?.requestFullscreen?.().catch(() => {})
     } else {
       document.exitFullscreen()
     }
@@ -96,9 +94,17 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
 
   // Клавиатура
   useEffect(() => {
+    if (allPages.length === 0) return
     const handler = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') scrollToPage(Math.min(allPages.length - 1, currentPage + 1))
-      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') scrollToPage(Math.max(0, currentPage - 1))
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        scrollToPage(Math.min(allPages.length - 1, currentPage + 1))
+      }
+      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+        e.preventDefault()
+        scrollToPage(Math.max(0, currentPage - 1))
+      }
       if (e.key === 'f' || e.key === 'F') toggleFullscreen()
     }
     window.addEventListener('keydown', handler)
@@ -114,7 +120,7 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
 
   if (allPages.length === 0) {
     return (
-      <div className="min-h-screen bg-cf-bg flex items-center justify-center">
+      <div className="flex flex-1 items-center justify-center bg-cf-bg">
         <p className="text-cf-text-4 text-sm">Страницы не добавлены</p>
       </div>
     )
@@ -123,9 +129,15 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
   const currentMeta = allPages[currentPage]
 
   return (
-    <div className="relative bg-[#0a0a09] min-h-screen" onClick={resetUiTimer}>
+    <div
+      ref={readerRef}
+      className="relative min-h-0 flex-1 overflow-hidden bg-[#0a0a09]"
+      onClick={resetUiTimer}
+      onMouseMove={resetUiTimer}
+      onTouchStart={resetUiTimer}
+    >
       {/* Прогресс-бар */}
-      <div className="fixed top-0 left-0 right-0 z-50 h-0.5 bg-white/8">
+      <div className="absolute inset-x-0 top-0 z-50 h-0.5 bg-white/8">
         <div
           className="h-full transition-all duration-300"
           style={{ width: `${progress}%`, backgroundColor: accent }}
@@ -134,8 +146,8 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
 
       {/* Верхний UI */}
       <header
-        className={`fixed top-0.5 left-0 right-0 z-40 transition-all duration-300 ${
-          showUI ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none'
+        className={`absolute inset-x-0 top-0.5 z-40 transition-all duration-300 ${
+          showUI ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-full pointer-events-none focus-within:pointer-events-auto focus-within:translate-y-0 focus-within:opacity-100'
         }`}
       >
         <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-b from-black/80 to-transparent">
@@ -176,7 +188,7 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
       {/* Название главы при смене */}
       {chapters.length > 1 && currentMeta && (
         <div
-          className={`fixed top-12 left-0 right-0 z-30 flex justify-center transition-all duration-300 pointer-events-none ${
+          className={`absolute inset-x-0 top-12 z-30 flex justify-center transition-all duration-300 pointer-events-none ${
             showUI ? 'opacity-100' : 'opacity-0'
           }`}
         >
@@ -190,24 +202,22 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
       )}
 
       {/* Страницы */}
-      <div ref={containerRef} className="w-full">
+      <main ref={scrollRef} className="absolute inset-0 overflow-y-auto pt-14" onScroll={handleScroll}>
         {allPages.map((page, index) => (
           <div
             key={index}
             ref={el => { pageRefs.current[index] = el }}
-            className="relative w-full flex justify-center"
+            className="relative mx-auto aspect-[3/4] min-h-[50%] w-full max-w-[720px] bg-[#111210]"
           >
-            {Math.abs(index - currentPage) <= 3 ? (
+            {Math.abs(index - currentPage) <= 3 && (
               <Image
                 src={page.url}
                 alt={`Страница ${index + 1}`}
                 fill
-                priority={index === 0}
+                loading={index === currentPage ? 'eager' : 'lazy'}
                 sizes="(max-width: 768px) 100vw, 720px"
-                className="w-full max-w-[720px] block object-cover"
+                className="object-contain"
               />
-            ) : (
-              <div className="w-full max-w-[720px] bg-[#111210]" style={{ aspectRatio: '3/4', minHeight: 400 }} />
             )}
           </div>
         ))}
@@ -229,12 +239,12 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
             ← Все релизы
           </Link>
         </div>
-      </div>
+      </main>
 
       {/* Нижний UI */}
       <div
-        className={`fixed bottom-0 left-0 right-0 z-40 transition-all duration-300 ${
-          showUI ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-full pointer-events-none'
+        className={`absolute inset-x-0 bottom-0 z-40 transition-all duration-300 ${
+          showUI ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-full pointer-events-none focus-within:pointer-events-auto focus-within:translate-y-0 focus-within:opacity-100'
         }`}
       >
         <div className="flex items-center justify-between px-4 py-3 bg-gradient-to-t from-black/80 to-transparent">
@@ -248,21 +258,22 @@ export function ReleaseComicReader({ release, chapters }: ReleaseComicReaderProp
           </button>
 
           {/* Миниатюры */}
-          <div className="flex-1 overflow-x-auto mx-2 [&::-webkit-scrollbar]:hidden">
-            <div className="flex gap-1.5 justify-center">
+          <div className="mx-2 min-w-0 flex-1 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+            <div className="mx-auto flex w-max gap-1.5 px-1 py-1">
               {allPages.map((page, i) => (
                 <button
                   key={i}
                   onClick={() => scrollToPage(i)}
-                  className={`flex-shrink-0 w-8 h-10 overflow-hidden border transition-all ${
+                  className={`relative h-10 w-8 shrink-0 overflow-hidden border transition-all ${
                     i === currentPage
                       ? 'opacity-100 scale-110'
                       : 'border-white/10 opacity-40 hover:opacity-70'
                   }`}
                   style={i === currentPage ? { borderColor: accent } : {}}
                   aria-label={`Страница ${i + 1}`}
+                  aria-current={i === currentPage ? 'page' : undefined}
                 >
-                  <Image src={page.url} alt={`Страница ${i + 1}`} fill sizes="64px" className="object-cover" />
+                  <Image src={page.url} alt="" fill sizes="32px" className="object-cover" />
                 </button>
               ))}
             </div>

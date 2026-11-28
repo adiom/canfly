@@ -199,11 +199,13 @@ export default async function VvvvvReaderPage({
     return (
       <>
         {jsonLd}
-        {readerPreview}
-        <div className="mx-auto max-w-6xl px-5 pt-4 md:px-8">
-          <Breadcrumbs items={breadcrumbItems} />
+        <div className="flex h-dvh flex-col">
+          {readerPreview}
+          <div className="mx-auto w-full max-w-6xl px-5 py-3 md:px-8">
+            <Breadcrumbs items={breadcrumbItems} />
+          </div>
+          <ReleaseComicReader release={release} edition={edition} chapters={chapters} />
         </div>
-        <ReleaseComicReader release={release} edition={edition} chapters={chapters} />
       </>
     )
   }
