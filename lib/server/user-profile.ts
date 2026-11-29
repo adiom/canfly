@@ -31,6 +31,7 @@ export interface ShelfItem {
   chapter_title: string
   progress_percent: number
   last_read_at: string
+  completed: boolean
 }
 
 export interface ProfileQuote {
@@ -68,52 +69,52 @@ export async function fetchUserProfileById(userId: string) {
 }
 
 /**
- * Последняя прочитанная глава по каждому изданию. DISTINCT ON схлопывает
- * историю прогресса до одной актуальной строки — без него полка показывала бы
- * одну книгу столько раз, сколько в ней открытых глав.
- *
- * chapter_number считается через ROW_NUMBER по опубликованным главам: маршруты
- * ридера адресуют главу позицией в этом списке, а chapters.chapter_index с ней
- * расходится, если черновик стоит в середине издания.
+ * По одной позиции на издание. Если отметка появилась раньше автосохранения,
+ * показываем первую опубликованную главу до первой записи прогресса.
  */
-export async function fetchShelf(userId: string, limit = 6) {
+export async function fetchShelf(userId: string, view: number | 'library' = 6) {
+  const fullLibrary = view === 'library'
   return dbQuery<ShelfItem>(
-    `WITH numbered AS (
-       SELECT ch.id,
-              ch.edition_id,
-              ch.title,
-              ROW_NUMBER() OVER (
-                PARTITION BY ch.edition_id ORDER BY ch.chapter_index
-              )::int AS chapter_number
-       FROM chapters ch
-       WHERE ch.status = 'published'
+    `WITH owned AS (
+       SELECT edition_id FROM reading_progress WHERE user_id = $1
+       UNION
+       SELECT edition_id FROM edition_reading_status WHERE user_id = $1
      )
-     SELECT DISTINCT ON (rp.edition_id)
-            rp.edition_id,
-            e.slug AS edition_slug,
+     SELECT
+            e.id AS edition_id,
+            COALESCE(e.slug, e.id::text) AS edition_slug,
             e.format,
             e.quality_tier,
             r.slug AS release_slug,
             r.title AS release_title,
             r.cover_image,
-            n.chapter_number,
-            n.title AS chapter_title,
-            rp.progress_percent::float AS progress_percent,
-            rp.last_read_at
-     FROM reading_progress rp
-     JOIN numbered n ON n.id = rp.chapter_id
-     JOIN editions e ON e.id = rp.edition_id
+            latest.chapter_number,
+            latest.title AS chapter_title,
+            COALESCE(latest.progress_percent, 0)::float AS progress_percent,
+            COALESCE(latest.last_read_at, marks.created_at) AS last_read_at,
+            COALESCE(marks.completed, false) AS completed
+     FROM owned
+     JOIN editions e ON e.id = owned.edition_id
      JOIN releases r ON r.id = e.release_id
-     WHERE rp.user_id = $1
-       AND e.status = 'published'
+     LEFT JOIN edition_reading_status marks ON marks.edition_id = e.id AND marks.user_id = $1
+     JOIN LATERAL (
+       SELECT ch.title, ch.chapter_number, rp.progress_percent, rp.last_read_at
+       FROM (
+         SELECT id, title, (ROW_NUMBER() OVER (ORDER BY chapter_index, id))::int AS chapter_number
+         FROM chapters WHERE edition_id = e.id AND status = 'published'
+       ) ch
+       LEFT JOIN reading_progress rp ON rp.chapter_id = ch.id AND rp.edition_id = e.id AND rp.user_id = $1
+       WHERE rp.id IS NOT NULL OR marks.edition_id IS NOT NULL
+       ORDER BY rp.last_read_at DESC NULLS LAST, rp.id DESC, ch.chapter_number
+       LIMIT 1
+     ) latest ON true
+     WHERE e.status = 'published'
        AND r.status = 'published'
-     ORDER BY rp.edition_id, rp.last_read_at DESC
+       AND CASE WHEN $3 THEN e.format IN ('book', 'magazine')
+                ELSE NOT COALESCE(marks.completed, false) END
+     ORDER BY last_read_at DESC, e.id
      LIMIT $2`,
-    [userId, limit],
-  ).then(rows =>
-    [...rows].sort(
-      (a, b) => new Date(b.last_read_at).getTime() - new Date(a.last_read_at).getTime(),
-    ),
+    [userId, fullLibrary ? null : view, fullLibrary],
   )
 }
 

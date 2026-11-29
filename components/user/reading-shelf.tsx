@@ -3,6 +3,7 @@ import Image from 'next/image'
 import type { ShelfItem } from '@/lib/server/user-profile'
 import { getChapterUrl } from '@/lib/utils/editions'
 import { CATALOG_PATH } from '@/lib/nav'
+import { ReadingStatusButton } from '@/components/user/reading-status-button'
 
 const CHAPTER_LABELS: Record<string, string> = {
   book: 'Глава',
@@ -13,7 +14,11 @@ const CHAPTER_LABELS: Record<string, string> = {
   album: 'Трек',
 }
 
-export function ReadingShelf({ items, progressColor }: { items: ShelfItem[]; progressColor?: string }) {
+export function ReadingShelf({ items, progressColor, editable = false }: {
+  items: ShelfItem[]
+  progressColor?: string
+  editable?: boolean
+}) {
   if (items.length === 0) {
     return (
       <div className="border border-dashed border-cf-text-1/15 p-8 text-center">
@@ -34,7 +39,7 @@ export function ReadingShelf({ items, progressColor }: { items: ShelfItem[]; pro
         const label = CHAPTER_LABELS[item.format] ?? 'Глава'
         const percent = Math.round(item.progress_percent)
         return (
-          <li key={item.edition_id}>
+          <li key={item.edition_id} className={editable ? 'pb-3' : undefined}>
             <Link
               href={getChapterUrl(item.release_slug, { ...item, slug: item.edition_slug }, item.chapter_number)}
               className="group flex items-center gap-4 py-4 transition-colors hover:bg-cf-text-1/[0.03]"
@@ -72,6 +77,7 @@ export function ReadingShelf({ items, progressColor }: { items: ShelfItem[]; pro
                 </span>
               </span>
             </Link>
+            {editable && <ReadingStatusButton editionId={item.edition_id} completed={item.completed} />}
           </li>
         )
       })}

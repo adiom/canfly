@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { signOut, useSession } from 'next-auth/react'
-import { LogOut, Settings, UserRound, PenLine } from 'lucide-react'
+import { BookOpen, LogOut, Settings, UserRound, PenLine } from 'lucide-react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -76,6 +76,9 @@ export function HeaderAuth() {
             <UserRound className="mr-2 h-4 w-4" />
             Профиль
           </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/profile/reading"><BookOpen className="mr-2 h-4 w-4" />Моя полка</Link>
         </DropdownMenuItem>
 
         <DropdownMenuItem asChild>

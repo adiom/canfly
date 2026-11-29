@@ -23,6 +23,7 @@ const HighlightCollectionPanel = dynamic(() => import('@/components/highlights/c
 import { useReaderPreferences, READER_THEMES, READER_FONTS } from '@/lib/reader/reader-preferences'
 import type { ReaderThemeId } from '@/lib/reader/reader-preferences'
 import type { Release, Edition, Chapter, ChapterHighlight } from '@/lib/releases-types'
+import { ReadingStatusButton } from '@/components/user/reading-status-button'
 
 export type ReaderUserRole = 'reader' | 'author' | 'editor' | 'admin'
 
@@ -44,6 +45,7 @@ export interface SpreadReaderProps {
   edition: Edition
   chapters: Chapter[]
   currentUserId: string | null
+  completed?: boolean
   initialHighlights: ChapterHighlight[]
   userRole: ReaderUserRole | null
   userName: string | null
@@ -64,6 +66,7 @@ export function SpreadReader({
   edition,
   chapters,
   currentUserId,
+  completed = false,
   initialHighlights,
   previewNotice,
   canManageNotes = false,
@@ -156,6 +159,11 @@ export function SpreadReader({
   // Вычисленные
   const pagesPerView = isSpread ? 2 : 1
   const maxPage = lastPageStart(pageCount, isSpread)
+  const finalPublishedChapter = currentUserId && edition.status === 'published' && release.status === 'published'
+    && currentChapter?.status === 'published' && currentIndex === chapters.findLastIndex(chapter => chapter.status === 'published')
+  const showCompletion = finalPublishedChapter && pagination.measured
+    && pagination.chapterKey === currentChapter.id && currentPage >= maxPage
+  const endPage = Math.min(currentPage + pagesPerView, pageCount)
 
   // Пересчёт максимального сдвига трека и ширины полей листания. Двойной
   // rAF, чтобы колонки гарантированно отрендерились с актуальной геометрией
@@ -481,7 +489,7 @@ export function SpreadReader({
         className="reader-container"
         style={{
           display: 'grid',
-          gridTemplateRows: previewNotice ? 'auto 50px minmax(0, 1fr) 40px' : '50px minmax(0, 1fr) 40px',
+          gridTemplateRows: `${previewNotice ? 'auto ' : ''}50px minmax(0, 1fr) minmax(${finalPublishedChapter ? 72 : 40}px, auto)`,
           // minmax(0, 1fr), а не неявная auto-колонка: без явной колонки её
           // ширину браузер считает по max-content детей (grid blowout) — на
           // узких экранах нерезолвимый maxWidth: '40%' у .book-title откатывался
@@ -879,7 +887,7 @@ export function SpreadReader({
         </main>
 
         <footer
-          className="reader-footer px-[22px] sm:px-10"
+          className="reader-footer relative z-10 flex-wrap gap-x-3 px-[22px] sm:px-10"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -890,21 +898,15 @@ export function SpreadReader({
             minWidth: 0,
           }}
         >
-          <span style={{ opacity: 0.6 }}>
-            {currentIndex === 0 && release.authors.length > 0
+          {showCompletion ? <ReadingStatusButton inReader editionId={edition.id} completed={completed} /> : (
+            <span className="max-sm:hidden" style={{ opacity: 0.6 }}>
+              {currentIndex === 0 && release.authors.length > 0
               ? release.authors.map(a => a.name).join(', ')
               : ''}
-          </span>
-          <span style={{ opacity: 0.55, display: 'flex', gap: 12 }}>
-            {chapters.length > 1 && (
-              <span>{`Глава ${currentIndex + 1} / ${chapters.length}`}</span>
-            )}
-            {/* Без номера страницы на телефоне не видно, что тап сработал. */}
-            <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {pagesPerView > 1 && Math.min(currentPage + 2, pageCount) > currentPage + 1
-                ? `${currentPage + 1}–${Math.min(currentPage + 2, pageCount)} / ${pageCount}`
-                : `${currentPage + 1} / ${pageCount}`}
             </span>
+          )}
+          <span className="tabular-nums">
+            Глава {currentIndex + 1} из {chapters.length} · Стр. {currentPage + 1}{endPage > currentPage + 1 && `–${endPage}`} из {pageCount} в главе
           </span>
         </footer>
       </div>
@@ -1213,10 +1215,11 @@ export function SpreadReader({
           >
             <div className="flex items-center justify-between border-b px-4 py-4" style={{ borderColor: `${t.text}12` }}>
               <h2 className="text-sm font-black uppercase tracking-[0.14em]" style={{ color: t.text }}>Оглавление</h2>
-              <button onClick={() => setShowToc(false)} className="p-1 opacity-40 hover:opacity-100" style={{ color: t.text }}>
+              <button aria-label="Закрыть оглавление" onClick={() => setShowToc(false)} className="p-1 opacity-40 hover:opacity-100" style={{ color: t.text }}>
                 <X className="h-4 w-4" />
               </button>
             </div>
+            <p className="px-4 py-2 text-xs" style={{ color: t.text2 }}>Позиция в издании · {progress}%</p>
             <div className="flex-1 overflow-y-auto">
               {chapters.map((ch, i) => (
                 <button

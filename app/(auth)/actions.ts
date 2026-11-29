@@ -124,7 +124,8 @@ export const createMagicLink = async (
       process.env.NEXTAUTH_URL ||
       'http://localhost:3000'
 
-    const magicLinkUrl = `${baseUrl}/hi/${linkToken}`
+    const destination = formData.get('redirect') === '/profile/reading' ? '?continue=reading' : ''
+    const magicLinkUrl = `${baseUrl}/hi/${linkToken}${destination}`
 
     if (process.env.NODE_ENV === 'development') {
       console.log(`[magic-link] Код для ${email}: ${token}`)

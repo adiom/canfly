@@ -88,7 +88,7 @@ export default async function UserDashboardPage() {
               Читает сейчас
             </h2>
             <span className="font-mono text-[9px] uppercase tracking-[0.2em] text-cf-text-4">
-              {shelf.length} изд.
+              <Link href="/profile/reading" className="text-cf-accent hover:underline">Вся полка →</Link>
             </span>
           </header>
           <ReadingShelf items={shelf} progressColor={theme.color.hex} />

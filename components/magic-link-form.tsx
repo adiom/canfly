@@ -53,6 +53,7 @@ export function MagicLinkForm({ onFocus, onBlur }: MagicLinkFormProps) {
     e.preventDefault()
     const formData = new FormData()
     formData.append('email', email)
+    formData.set('redirect', redirectTo)
     setCooldown(COOLDOWN_SECONDS)
     startTransition(() => {
       formAction(formData)
@@ -63,11 +64,12 @@ export function MagicLinkForm({ onFocus, onBlur }: MagicLinkFormProps) {
     if (cooldown > 0) return
     const formData = new FormData()
     formData.append('email', email)
+    formData.set('redirect', redirectTo)
     setCooldown(COOLDOWN_SECONDS)
     startTransition(() => {
       formAction(formData)
     })
-  }, [cooldown, email, formAction])
+  }, [cooldown, email, formAction, redirectTo])
 
   const handleCodeSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
