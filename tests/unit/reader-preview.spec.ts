@@ -44,7 +44,7 @@ function readerHarness(options: {
     },
     '@/lib/server/session': { getCurrentUser: async () => user, getSystemRoles: async () => ['editor'] },
     '@/lib/server/chapter-highlights': { canManageChapterEditorialNotes: async () => false, fetchChapterHighlights: async () => [] },
-    '@/lib/server/reading-progress': { fetchReadingProgress: async () => null },
+    '@/lib/server/reading-progress': { fetchReadingProgress: async () => null, isReadingCompleted: async () => false },
     '@/lib/server/series': { fetchSeriesById: async () => null },
     '@/components/vvvvv/reader-preview-notice': { ReaderPreviewNotice: 'preview-notice' },
     '@/components/spread-reader': { SpreadReader: 'spread-reader' },

@@ -6,9 +6,10 @@ import { signIn, useSession } from 'next-auth/react'
 
 interface ClientMagicLinkSectionProps {
   token: string
+  destination: '/profile' | '/profile/reading'
 }
 
-export function ClientMagicLinkSection({ token }: ClientMagicLinkSectionProps) {
+export function ClientMagicLinkSection({ token, destination }: ClientMagicLinkSectionProps) {
   const router = useRouter()
   const { update: updateSession } = useSession()
   const started = useRef(false)
@@ -28,12 +29,12 @@ export function ClientMagicLinkSection({ token }: ClientMagicLinkSectionProps) {
         await updateSession()
         // push() на новый маршрут уже приносит свежие серверные данные —
         // следом идущий refresh() обрывал этот же в разгаре RSC-запрос.
-        router.push('/profile')
+        router.push(destination)
       })
       .catch(() => {
         router.push('/login?error=server_error')
       })
-  }, [token, router, updateSession])
+  }, [token, router, updateSession, destination])
 
   return null
 }

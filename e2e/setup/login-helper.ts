@@ -46,11 +46,11 @@ export async function loginViaMagicLink(page: Page, email: string) {
  * пока не мигрирован весь suite; UI-флоу с /api/magic-link ограничен
  * лимитами отправки писем).
  */
-export async function loginViaMagicToken(page: Page, email: string) {
+export async function loginViaMagicToken(page: Page, email: string, destination: '/profile' | '/profile/reading' = '/profile') {
   // Прогрев cookie: в свежем контексте параллельные /api/auth/session и
   // /api/auth/csrf перезаписывают cookie друг друга — callback падает с
   // MissingCSRF. После /login cookie уже валиден.
-  await page.goto('/login', { waitUntil: 'domcontentloaded' })
+  await page.goto(destination === '/profile' ? '/login' : destination, { waitUntil: 'domcontentloaded' })
   await page.waitForLoadState('networkidle').catch(() => {})
 
   loadEnvLocal()
@@ -70,6 +70,6 @@ export async function loginViaMagicToken(page: Page, email: string) {
     await client.end()
   }
 
-  await page.goto(`/hi/${linkToken}`, { waitUntil: 'domcontentloaded' })
-  await page.waitForURL('/profile', { timeout: 20_000 })
+  await page.goto(`/hi/${linkToken}${destination === '/profile/reading' ? '?continue=reading' : ''}`, { waitUntil: 'domcontentloaded' })
+  await page.waitForURL(destination, { timeout: 20_000 })
 }

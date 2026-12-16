@@ -7,7 +7,7 @@ import { fetchAllChaptersByEdition, fetchPublishedChaptersByEdition } from '@/li
 import { getCurrentUser, getSystemRoles } from '@/lib/server/session'
 import { z } from 'zod'
 import { fetchChapterHighlightById, canManageChapterEditorialNotes, fetchChapterHighlights } from '@/lib/server/chapter-highlights'
-import { fetchReadingProgress } from '@/lib/server/reading-progress'
+import { fetchReadingProgress, isReadingCompleted } from '@/lib/server/reading-progress'
 import { ReaderPreviewNotice } from '@/components/vvvvv/reader-preview-notice'
 import { SpreadReader } from '@/components/spread-reader'
 import type { ReaderUserRole } from '@/components/spread-reader'
@@ -231,7 +231,11 @@ export default async function VvvvvReaderPage({
 
   // Системные роли и прогресс чтения зависят только от user — тоже параллельно.
   const readerContext = user
-    ? await Promise.all([getSystemRoles(user.id), fetchReadingProgress(edition.id, user.id)])
+    ? await Promise.all([
+        getSystemRoles(user.id),
+        fetchReadingProgress(edition.id, user.id, isAdmin),
+        isReadingCompleted(edition.id, user.id),
+      ])
     : null
   const systemRoles = readerContext?.[0] ?? []
   const progress = readerContext?.[1] ?? null
@@ -283,6 +287,7 @@ export default async function VvvvvReaderPage({
         initialProgressPercent={!hasExplicitTarget && progress ? Number(progress.progress_percent) : 0}
         initialProgressUpdatedAt={hasExplicitTarget ? 0 : progress?.last_read_at ? new Date(progress.last_read_at).getTime() : 0}
         currentUserId={user?.id ?? null}
+        completed={readerContext?.[2] ?? false}
         initialHighlights={initialHighlights}
         userRole={userRole}
         userName={user?.display_name ?? null}

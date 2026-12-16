@@ -1,6 +1,28 @@
 import { dbQuery, dbQueryOne } from '@/lib/db'
 import type { ReadingPosition } from '@/lib/reader/reading-position'
 
+export async function isReadingCompleted(editionId: string, userId: string) {
+  const row = await dbQueryOne<{ completed: boolean }>(
+    'SELECT completed FROM edition_reading_status WHERE user_id = $1 AND edition_id = $2',
+    [userId, editionId],
+  )
+  return row?.completed ?? false
+}
+
+export async function setReadingCompleted(editionId: string, userId: string, completed: boolean) {
+  return dbQueryOne<{ completed: boolean }>(
+    `INSERT INTO edition_reading_status (user_id, edition_id, completed)
+     SELECT $1, e.id, $3 FROM editions e
+     JOIN releases r ON r.id = e.release_id
+     WHERE e.id = $2 AND e.format IN ('book', 'magazine')
+       AND e.status = 'published' AND r.status = 'published'
+       AND EXISTS (SELECT 1 FROM chapters ch WHERE ch.edition_id = e.id AND ch.status = 'published')
+     ON CONFLICT (user_id, edition_id) DO UPDATE SET completed = EXCLUDED.completed
+     RETURNING completed`,
+    [userId, editionId, completed],
+  )
+}
+
 let hasPositionColumn = false
 
 async function supportsPosition() {
@@ -33,19 +55,20 @@ export async function upsertReadingProgress(params: {
      ON CONFLICT (edition_id, chapter_id, user_id) WHERE user_id IS NOT NULL
      DO UPDATE SET progress_percent = EXCLUDED.progress_percent, last_read_at = NOW()${withPosition ? ', position = EXCLUDED.position' : ''}
      RETURNING id`,
-    [params.editionId, params.chapterId, params.userId, clamped, ...(withPosition ? [JSON.stringify(params.position ?? null)] : [])],
+    [params.editionId, params.chapterId, params.userId, clamped, ...(withPosition ? [params.position ?? null] : [])],
   )
 }
 
 /** Последняя прочитанная позиция пользователя в издании (для resume-функционала). */
-export async function fetchReadingProgress(editionId: string, userId: string) {
+export async function fetchReadingProgress(editionId: string, userId: string, includeUnpublished = false) {
   return dbQueryOne<{ chapter_id: string; progress_percent: string; position: ReadingPosition | null; last_read_at: Date }>(
     `SELECT chapter_id, progress_percent, to_jsonb(rp)->'position' AS position, last_read_at
      FROM reading_progress rp
-     WHERE edition_id = $1 AND user_id = $2
-     ORDER BY last_read_at DESC
+     JOIN chapters ch ON ch.id = rp.chapter_id AND ch.edition_id = rp.edition_id
+     WHERE rp.edition_id = $1 AND rp.user_id = $2 AND ($3 OR ch.status = 'published')
+     ORDER BY rp.last_read_at DESC, rp.id DESC
      LIMIT 1`,
-    [editionId, userId],
+    [editionId, userId, includeUnpublished],
   )
 }
 

@@ -38,6 +38,7 @@ export default async function ProfilePage() {
       </header>
 
       <section className="mx-auto max-w-7xl px-4 py-12 md:px-8 md:py-16">
+        <Button asChild variant="outline" className="mb-6"><Link href="/profile/reading">Моя полка</Link></Button>
         <div className="mb-10 flex flex-col gap-6 border-b border-cf-text-1/10 pb-10 md:flex-row md:items-end md:justify-between">
           <div className="flex items-center gap-5">
             <div className="flex h-20 w-20 items-center justify-center border border-cf-text-1/10 bg-cf-bg-2">

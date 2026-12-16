@@ -62,6 +62,9 @@ export function MobileNav({ items }: MobileNavProps) {
                 <Link href="/profile" className={linkClass}>Профиль</Link>
               </SheetClose>
               <SheetClose asChild>
+                <Link href="/profile/reading" className={linkClass}>Моя полка</Link>
+              </SheetClose>
+              <SheetClose asChild>
                 <Link href="/profile/settings" className={linkClass}>Настройки</Link>
               </SheetClose>
               {showStudio && (
