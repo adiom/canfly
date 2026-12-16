@@ -129,7 +129,7 @@ jobs:
         if: matrix.database == 'canfly_e2e_ci_a'
         env:
           AUTH_SECRET: canfly-ci-disposable-session-secret
-        run: pnpm test:e2e e2e/smoke.spec.ts e2e/chapter-save.spec.ts e2e/chapter-lease.spec.ts
+        run: pnpm test:e2e e2e/smoke.spec.ts e2e/chapter-save.spec.ts e2e/chapter-lease.spec.ts e2e/studio-character-portraits.spec.ts
       - name: Upload browser diagnostics
         if: failure() && steps.browser-tests.outcome == 'failure'
         uses: actions/upload-artifact@v4

@@ -26,15 +26,17 @@ export function StatusBadge({ status }: { status: SaveStatus }) {
 export function Field({
   label,
   hint,
+  htmlFor,
   children,
 }: {
   label: string
   hint?: string
+  htmlFor?: string
   children: ReactNode
 }) {
   return (
     <div className="space-y-1.5">
-      <Label className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
+      <Label htmlFor={htmlFor} className="text-[11px] font-semibold uppercase tracking-[0.12em] text-neutral-500">
         {label}
       </Label>
       {children}

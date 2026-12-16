@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,7 +14,6 @@ import type { Character } from '@/lib/types'
 interface FaceData {
   name: string
   slug: string
-  avatar: string
   bio: string
   full_description: string
 }
@@ -23,7 +22,6 @@ function fromCharacter(c: Character): FaceData {
   return {
     name: c.name ?? '',
     slug: c.slug ?? '',
-    avatar: c.avatar ?? '',
     bio: c.bio ?? '',
     full_description: c.full_description ?? '',
   }
@@ -33,10 +31,12 @@ export function FaceNode({
   character,
   state,
   isAdmin,
+  children,
 }: {
   character: Character
   state: LifeState
   isAdmin: boolean
+  children?: ReactNode
 }) {
   const [data, setData] = useState<FaceData>(() => fromCharacter(character))
 
@@ -77,15 +77,11 @@ export function FaceNode({
           </Field>
         </div>
 
-        <Field label="Аватар (URL)">
-          <Input
-            value={data.avatar}
-            disabled={!isAdmin}
-            onChange={(e) => set('avatar', e.target.value)}
-            placeholder="https://..."
-            className={inputClass}
-          />
-        </Field>
+        {children ?? (
+          <Field label="Аватар (URL)" htmlFor="portrait-avatar">
+            <Input id="portrait-avatar" value={character.avatar ?? ''} disabled className={inputClass} />
+          </Field>
+        )}
 
         <Field label="Краткое описание">
           <Textarea

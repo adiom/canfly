@@ -42,7 +42,6 @@ const nullableText = (max: number) =>
 const faceSchema = z.object({
   name: z.string().trim().min(1).max(200),
   slug: z.string().trim().min(1).max(200),
-  avatar: nullableText(2000),
   bio: nullableText(4000),
   full_description: nullableText(20000),
 })

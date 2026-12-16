@@ -14,9 +14,11 @@ import {
 } from '@/lib/server/studio-auth'
 import { computeCharacterCompleteness } from '@/lib/server/character-completeness'
 import { hasPassportHistory } from '@/lib/server/character-passport-versions'
+import { listPortraits, readPortraitPrompt } from '@/lib/server/character-portraits'
 
 import { ControlBar } from './_components/control-bar'
 import { FaceNode } from './_components/face-node'
+import { CharacterPortraits } from './_components/character-portraits'
 import { VoiceNode } from './_components/voice-node'
 import { ConductNode } from './_components/conduct-node'
 import { AbilitiesNode } from './_components/abilities-node'
@@ -27,6 +29,7 @@ import { WallNode } from './_components/wall-node'
 import { ReadersNode } from './_components/readers-node'
 
 export const dynamic = 'force-dynamic'
+export const maxDuration = 90
 
 /**
  * v2-редактор персонажа — «живое дело» в orbital-стиле. Полностью отдельный
@@ -67,6 +70,9 @@ export default async function CharacterV2Page({
     passportHasHistory,
   })
 
+  const portraits = isAdmin ? await listPortraits(id) : null
+  const portraitPrompt = isAdmin ? await readPortraitPrompt(id) : ''
+
   return (
     <div
       className="relative min-h-screen"
@@ -89,7 +95,17 @@ export default async function CharacterV2Page({
             character={character}
             state={completeness.sections.face}
             isAdmin={isAdmin}
-          />
+          >
+            {portraits && (
+              <CharacterPortraits
+                characterId={id}
+                initialAvatar={character.avatar}
+                initialPrompt={portraitPrompt}
+                initialHistory={portraits}
+                canGenerate={Boolean(process.env.BANITA_API_KEY?.trim())}
+              />
+            )}
+          </FaceNode>
 
           <VoiceNode
             character={character}
