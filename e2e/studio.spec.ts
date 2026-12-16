@@ -109,6 +109,42 @@ test.describe('smoke: studio routes (admin role)', () => {
     expect(errors, `runtime errors:\n${errors.join('\n')}`).toEqual([])
   })
 
+  test('публикует пост с выбранным фото', async ({ page }) => {
+    const slug = `e2e-post-photo-${randomBytes(6).toString('hex')}`
+    const content = `Пост с фото ${slug}`
+    const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZ1sAAAAASUVORK5CYII=', 'base64')
+    const imageUrl = 'https://example.com/e2e-post-photo.png'
+    const character = await withDb(async client => (await client.query<{ id: string }>(
+      'INSERT INTO characters (name, slug) VALUES ($1, $2) RETURNING id',
+      ['Тестовый персонаж', slug],
+    )).rows[0])
+    if (!character) throw new Error('Не удалось создать тестового персонажа')
+
+    try {
+      const characterPath = `/studio/characters/${character.id}`
+      await page.route('**/api/studio/upload', async route => {
+        const request = route.request()
+        expect(request.method()).toBe('POST')
+        expect(request.postDataBuffer()?.includes(photo)).toBe(true)
+        await route.fulfill({ json: { url: imageUrl } })
+      })
+      await page.goto(`${characterPath}/posts/new`)
+      await page.getByLabel('Текст поста').fill(content)
+      await page.locator('input[type="file"]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: photo })
+      await expect(page.getByRole('img', { name: 'Preview' })).toBeVisible()
+      await page.getByRole('button', { name: 'Опубликовать' }).click()
+      await expect(page).toHaveURL(characterPath, { timeout: 25_000 })
+      await expect(page.getByText(content, { exact: true })).toBeVisible()
+      const post = await withDb(async client => (await client.query<{ image_url: string }>(
+        'SELECT image_url FROM character_posts WHERE character_id = $1 AND content = $2',
+        [character.id, content],
+      )).rows[0])
+      expect(post?.image_url).toBe(imageUrl)
+    } finally {
+      await withDb(client => client.query('DELETE FROM characters WHERE id = $1', [character.id]))
+    }
+  })
+
   test('GET new character form with type=city', async ({ page }) => {
     const errors = attachErrorCollectors(page)
     const res = await page.goto('/studio/characters/new?type=city', { waitUntil: 'domcontentloaded' })

@@ -2,7 +2,6 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { put } from '@vercel/blob'
 
 import { requireAuthorOrAdminSession, requireStudioAdminSession } from '@/lib/server/studio-auth'
 import * as charactersDb from '@/lib/server/characters'
@@ -193,24 +192,11 @@ export async function createCharacterPostAction(characterId: string, formData: F
   })
   if (!parsed.success) throw new Error(formatZodError(parsed.error))
 
-  let imageUrl = parsed.data.image_url ?? null
-
-  const file = formData.get('image_file')
-  if (file instanceof File && file.size > 0) {
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
-      throw new Error('BLOB_READ_WRITE_TOKEN не настроен — загрузка изображений недоступна')
-    }
-    const ext = file.name.split('.').pop() || 'bin'
-    const filename = `character-posts/${characterId}/${Date.now()}-${crypto.randomUUID()}.${ext}`
-    const blob = await put(filename, file, { access: 'public' })
-    imageUrl = blob.url
-  }
-
   await postsDb.createCharacterPost({
     character_id: characterId,
     content: parsed.data.content,
     post_type: parsed.data.post_type,
-    image_url: imageUrl,
+    image_url: parsed.data.image_url ?? null,
     scheduled_at: parsed.data.scheduled_at ?? null,
     author_user_id: user.id,
   })
@@ -235,24 +221,10 @@ export async function updateCharacterPostAction(postId: string, formData: FormDa
   })
   if (!parsed.success) throw new Error(formatZodError(parsed.error))
 
-  let imageUrl: string | null = parsed.data.image_url ?? existing.image_url
-  const file = formData.get('image_file')
-  if (file instanceof File && file.size > 0) {
-    if (!process.env.BLOB_READ_WRITE_TOKEN) {
-      throw new Error('BLOB_READ_WRITE_TOKEN не настроен — загрузка изображений недоступна')
-    }
-    const ext = file.name.split('.').pop() || 'bin'
-    const filename = `character-posts/${existing.character_id}/${Date.now()}-${crypto.randomUUID()}.${ext}`
-    const blob = await put(filename, file, { access: 'public' })
-    imageUrl = blob.url
-  }
-
-  if (parsed.data.remove_image) imageUrl = null
-
   await postsDb.updateCharacterPost(postId, {
     content: parsed.data.content ?? existing.content,
     post_type: parsed.data.post_type ?? existing.post_type,
-    image_url: imageUrl,
+    image_url: parsed.data.remove_image ? null : parsed.data.image_url ?? existing.image_url,
     scheduled_at:
       parsed.data.scheduled_at !== undefined ? parsed.data.scheduled_at : existing.scheduled_at,
   })

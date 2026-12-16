@@ -1,9 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
-import { useRouter } from 'next/navigation'
-import { isRedirectError } from 'next/dist/client/components/redirect-error'
+import { unstable_rethrow, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { ImageIcon, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -31,21 +30,25 @@ interface CharacterPostComposerProps {
 export function CharacterPostComposer({ characterId, post }: CharacterPostComposerProps) {
   const router = useRouter()
   const [saving, setSaving] = useState(false)
-  const [imagePreview, setImagePreview] = useState<string | null>(post?.image_url ?? null)
+  const [selectedImage, setSelectedImage] = useState<{ file: File; preview: string } | null>(null)
   const [removedImage, setRemovedImage] = useState(false)
 
   const isEditing = Boolean(post)
+  const imagePreview = selectedImage?.preview ?? (removedImage ? null : post?.image_url)
+
+  useEffect(() => {
+    if (selectedImage) return () => URL.revokeObjectURL(selectedImage.preview)
+  }, [selectedImage])
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    const url = URL.createObjectURL(file)
-    setImagePreview(url)
+    setSelectedImage({ file, preview: URL.createObjectURL(file) })
     setRemovedImage(false)
   }
 
   function handleRemoveImage() {
-    setImagePreview(null)
+    setSelectedImage(null)
     setRemovedImage(true)
   }
 
@@ -53,6 +56,20 @@ export function CharacterPostComposer({ characterId, post }: CharacterPostCompos
     if (removedImage) formData.set('remove_image', 'true')
     setSaving(true)
     try {
+      if (selectedImage) {
+        const upload = new FormData()
+        upload.set('file', selectedImage.file)
+        const response = await fetch('/api/studio/upload', { method: 'POST', body: upload })
+        const result = await response.json().catch(() => null)
+        if (!response.ok || typeof result?.url !== 'string') {
+          throw new Error(response.status === 413
+            ? 'Файл слишком большой для загрузки. Выберите изображение меньшего размера.'
+            : response.status === 400 && typeof result?.error === 'string'
+              ? result.error
+              : 'Не удалось загрузить изображение')
+        }
+        formData.set('image_url', result.url)
+      }
       if (isEditing && post) {
         await updateCharacterPostAction(post.id, formData)
       } else {
@@ -60,7 +77,7 @@ export function CharacterPostComposer({ characterId, post }: CharacterPostCompos
       }
       toast.success(isEditing ? 'Пост обновлён' : 'Пост создан')
     } catch (error) {
-      if (isRedirectError(error)) throw error
+      unstable_rethrow(error)
       toast.error(error instanceof Error ? error.message : 'Ошибка сохранения')
       setSaving(false)
     }
@@ -125,7 +142,6 @@ export function CharacterPostComposer({ characterId, post }: CharacterPostCompos
               </div>
               <input
                 type="file"
-                name="image_file"
                 accept="image/*"
                 className="sr-only"
                 onChange={handleFileSelect}

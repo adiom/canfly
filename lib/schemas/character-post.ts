@@ -35,6 +35,7 @@ export const createCharacterPostSchema = z.object({
   scheduled_at: optionalIsoDateTime,
   remove_image: z
     .union([z.literal('true'), z.literal('false'), z.literal('')])
+    .nullable()
     .transform((v) => v === 'true')
     .optional(),
 })
