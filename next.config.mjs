@@ -10,6 +10,10 @@ const nextConfig = {
     undefined,
   htmlLimitedBots: /.*/,
   devIndicators: false,
+  env: {
+    // Флаг закреплён в сборке. UUID владельца читается только на сервере.
+    CANFLY_TACT_PRIVATE_BUILD: process.env.CANFLY_TACT_OWNER_ID ? '1' : '0',
+  },
   experimental: {
     serverComponentsHmrCache: true,
     webpackMemoryOptimizations: true,
@@ -91,16 +95,16 @@ const nextConfig = {
     // того же домена, а `'none'` запрещает вообще любое встраивание, включая
     // наше собственное. Директивы и домены в остальном совпадают, поэтому
     // собираем обе политики из одного списка.
-    const cspWithFrameAncestors = (frameAncestors) =>
+    const cspWithFrameAncestors = (frameAncestors, tact = false) =>
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://va.vercel-scripts.com https://mc.yandex.ru",
+        "script-src 'self' 'unsafe-inline' 'unsafe-eval'" + (tact ? '' : ' https://va.vercel-scripts.com https://mc.yandex.ru'),
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob: https:",
-        "media-src 'self' blob: https:",
+        tact ? "img-src 'self' data: blob:" : "img-src 'self' data: blob: https:",
+        tact ? "media-src 'self' blob:" : "media-src 'self' blob: https:",
         "font-src 'self' data:",
-        "connect-src 'self' https: wss: https://mc.yandex.ru",
-        "frame-src 'self' https://mc.yandex.ru",
+        tact ? "connect-src 'self'" : "connect-src 'self' https: wss: https://mc.yandex.ru",
+        tact ? "frame-src 'none'" : "frame-src 'self' https://mc.yandex.ru",
         `frame-ancestors ${frameAncestors}`,
         "form-action 'self'",
         "base-uri 'self'",
@@ -122,6 +126,15 @@ const nextConfig = {
             key: 'Strict-Transport-Security',
             value: 'max-age=31536000; includeSubDomains',
           },
+        ],
+      },
+      {
+        source: '/tact/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: cspWithFrameAncestors("'none'", true) },
+          { key: 'Cache-Control', value: 'private, no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
         ],
       },
       {

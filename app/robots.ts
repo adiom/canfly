@@ -10,6 +10,7 @@ export default function robots(): MetadataRoute.Robots {
       disallow: [
         '/admin',
         '/studio',
+        '/tact',
         '/login',
         '/profile',
         '/api',

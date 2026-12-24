@@ -16,6 +16,7 @@
 | MCP | [mcp.md](mcp.md) |
 | Карта модулей, API, SQL | [flows.md](flows.md) |
 | Экспериментальная главная | [v2.md](v2.md) |
+| Закрытый планировщик Tact | [tact.md](tact.md) |
 | Решения | [ADR](adr/README.md) |
 
 ```mermaid

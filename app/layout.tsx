@@ -71,19 +71,22 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // Общий документ может пережить клиентский переход. При включённом Tact
+  // аналитика не загружается ни на одной странице этого развёртывания.
+  const analyticsEnabled = process.env.CANFLY_TACT_PRIVATE_BUILD !== '1'
+
   return (
     <html lang="ru" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} ${cormorant.variable} ${ebGaramond.variable} ${libreFranklin.variable}`}>
       <body className="font-sans antialiased">
         <JsonLd schemas={siteSchemas} />
         <SessionProvider>
           <ThemeProvider attribute="class" defaultTheme="light" enableSystem={false}>
-            <Analytics />
-            <SpeedInsights/>
+            {analyticsEnabled && <><Analytics /><SpeedInsights /></>}
               {children}
             <Toaster />
           </ThemeProvider>
         </SessionProvider>
-        <YandexMetrika />
+        {analyticsEnabled && <YandexMetrika />}
         {process.env.NODE_ENV === 'development' && (
           <script
             dangerouslySetInnerHTML={{
