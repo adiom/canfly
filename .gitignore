@@ -46,3 +46,6 @@ public/sonya.txt
 # CocoIndex Code (ccc)
 /.cocoindex_code/
 trash/
+
+# Turborepo
+.turbo/
