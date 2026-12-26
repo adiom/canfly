@@ -150,12 +150,6 @@ export const mcpRevocationSchema = z.object({
   token_type_hint: z.enum(['access_token', 'refresh_token']).optional(),
 })
 
-/** Подписанный запрос согласия: те же параметры + срок жизни подписи. */
-export const mcpSignedAuthorizationSchema = mcpAuthorizationSchema.extend({
-  exp: z.number().int().positive(),
-})
-
 export type McpAuthorization = z.infer<typeof mcpAuthorizationSchema>
-export type McpSignedAuthorization = z.infer<typeof mcpSignedAuthorizationSchema>
 export type McpTokenRequest = z.infer<typeof mcpTokenSchema>
 export type McpClientRegistration = z.infer<typeof mcpClientSchema>

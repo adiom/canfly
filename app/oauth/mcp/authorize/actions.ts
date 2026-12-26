@@ -8,23 +8,8 @@ import {
   mcpAuthorizationRedirect,
   mcpOAuthUserAllowed,
   validateMcpAuthorization,
-  verifyMcpAuthorizationRequest,
 } from '@/lib/server/mcp-oauth'
-import type { McpAuthorization } from '@/lib/schemas/mcp-oauth'
-
-function authorizePath(request: McpAuthorization): string {
-  const params = new URLSearchParams({
-    response_type: request.response_type,
-    client_id: request.client_id,
-    redirect_uri: request.redirect_uri,
-    code_challenge: request.code_challenge,
-    code_challenge_method: request.code_challenge_method,
-    state: request.state,
-  })
-  if (request.resource) params.set('resource', request.resource)
-  if (request.scope) params.set('scope', request.scope)
-  return `/oauth/mcp/authorize?${params.toString()}`
-}
+import { verifyOAuthConsent } from '@/lib/server/oauth-consent'
 
 /**
  * Подтверждение или отказ на странице согласия. Параметры приходят только в
@@ -39,17 +24,13 @@ export async function consentMcpAuthorization(formData: FormData): Promise<never
     redirect('/oauth/mcp/authorize?error=invalid_request')
   }
 
-  const verified = verifyMcpAuthorizationRequest(signed)
-  if (!verified) {
-    redirect('/oauth/mcp/authorize?error=invalid_request')
-  }
-
-  const { exp: _exp, ...request } = verified
-
   const user = await getCurrentUser()
   if (!user) {
-    redirect(`/login?redirect=${encodeURIComponent(authorizePath(request))}`)
+    redirect('/login')
   }
+
+  const request = verifyOAuthConsent('mcp', user.id, signed)
+  if (!request) redirect('/oauth/mcp/authorize?error=invalid_request')
 
   if (!mcpOAuthUserAllowed(user)) {
     await logMcpOAuthEvent('authorize_denied', { userId: user.id })

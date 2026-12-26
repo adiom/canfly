@@ -1,14 +1,15 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { dbQuery, dbQueryOne, withTransaction } from '@/lib/db'
+import { STUDIO_CLIENT_MARKER } from '@/lib/oauth-clients'
+import { readBoundedText } from '@/lib/http-body'
+import { rateLimitNetworkSubject } from '@/lib/server/rate-limit'
 import {
   MCP_CONTENT_SCOPE,
   mcpAuthorizationSchema,
   mcpClientMetadataSchema,
   mcpClientSchema,
-  mcpSignedAuthorizationSchema,
   type McpAuthorization,
   type McpClientRegistration,
-  type McpSignedAuthorization,
   type McpTokenRequest,
 } from '@/lib/schemas/mcp-oauth'
 
@@ -204,11 +205,8 @@ async function loadCimdMetadata(clientId: string): Promise<McpOAuthClient | null
     if (!response.ok) return null
     if (!(response.headers.get('content-type') ?? '').toLowerCase().includes('json')) return null
 
-    const declaredLength = Number(response.headers.get('content-length') ?? '0')
-    if (declaredLength > CIMD_MAX_BYTES) return null
-
-    const text = await response.text()
-    if (Buffer.byteLength(text, 'utf8') > CIMD_MAX_BYTES) return null
+    const text = await readBoundedText(response, CIMD_MAX_BYTES)
+    if (text === null) return null
 
     const parsed = mcpClientMetadataSchema.safeParse(JSON.parse(text))
     if (!parsed.success) {
@@ -289,8 +287,8 @@ export async function resolveMcpClient(clientId: string): Promise<McpOAuthClient
       logo_uri: string | null
     }>(
       `SELECT id, client_name, redirect_uris, client_id_url, client_uri, logo_uri
-       FROM mcp_oauth_clients WHERE id = $1 LIMIT 1`,
-      [clientId],
+       FROM mcp_oauth_clients WHERE id = $1 AND client_id_url IS DISTINCT FROM $2 LIMIT 1`,
+      [clientId, STUDIO_CLIENT_MARKER],
     )
     return row ? mapClientRow(row) : null
   }
@@ -366,51 +364,6 @@ export function mcpAuthorizationRedirect(
   url.searchParams.set('state', request.state)
   url.searchParams.set('iss', config.issuer)
   return url.toString()
-}
-
-function signingKey(): Buffer | null {
-  const secret = process.env.AUTH_SECRET
-  if (!secret) return null
-  return createHash('sha256').update(`mcp-oauth-consent:${secret}`).digest()
-}
-
-/** Подписывает параметры authorize, чтобы форму согласия нельзя было подменить. */
-export function signMcpAuthorizationRequest(
-  request: McpAuthorization,
-  ttlSeconds = 600,
-): string | null {
-  const key = signingKey()
-  if (!key) return null
-  const payload: McpSignedAuthorization = {
-    ...request,
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
-  }
-  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
-  const signature = createHmac('sha256', key).update(body).digest('base64url')
-  return `${body}.${signature}`
-}
-
-export function verifyMcpAuthorizationRequest(token: string): McpSignedAuthorization | null {
-  const key = signingKey()
-  if (!key) return null
-
-  const [body, signature] = token.split('.')
-  if (!body || !signature) return null
-
-  const expected = createHmac('sha256', key).update(body).digest()
-  const provided = Buffer.from(signature, 'base64url')
-  if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) return null
-
-  try {
-    const parsed = mcpSignedAuthorizationSchema.safeParse(
-      JSON.parse(Buffer.from(body, 'base64url').toString('utf8')),
-    )
-    if (!parsed.success) return null
-    if (parsed.data.exp * 1000 < Date.now()) return null
-    return parsed.data
-  } catch {
-    return null
-  }
 }
 
 export async function issueMcpAuthorizationCode(input: {
@@ -628,16 +581,24 @@ export async function authenticateMcpOAuthToken(token: string): Promise<string |
 }
 
 export async function revokeMcpOAuthToken(token: string, clientId?: string) {
-  const client = clientId ? await resolveMcpClient(clientId) : null
+  const config = mcpOAuthConfig()
+  if (!config?.emails.length) return
+  const client = clientId ? await dbQueryOne<{ id: string }>(
+    `SELECT id FROM mcp_oauth_clients WHERE client_id_url IS DISTINCT FROM $1
+      AND (id = $2::uuid OR client_id_url = $3)`,
+    [STUDIO_CLIENT_MARKER, UUID_PATTERN.test(clientId) ? clientId : null, clientId],
+  ) : null
+  if (clientId && !client) return
   const hash = hashMcpSecret(token)
 
   // client_id не обязателен: token уже секрет, а RFC 7009 разрешает публичным
   // клиентам отзывать access/refresh token без дополнительных данных.
   await dbQuery(
     `UPDATE mcp_oauth_grants SET revoked_at = NOW()
-     WHERE ($2::uuid IS NULL OR client_id = $2) AND (access_token_hash = $1 OR id IN
+     WHERE resource = $3 AND scope = $4 AND revoked_at IS NULL
+       AND ($2::uuid IS NULL OR client_id = $2) AND (access_token_hash = $1 OR id IN
        (SELECT grant_id FROM mcp_oauth_refresh_tokens WHERE token_hash = $1))`,
-    [hash, client?.id ?? null],
+    [hash, client?.id ?? null, config.resource, MCP_CONTENT_SCOPE],
   )
 
   await logMcpOAuthEvent('token_revoked', { clientId: client?.id ?? null })
@@ -687,16 +648,14 @@ export async function logMcpOAuthEvent(
        VALUES ($1, $2, $3, $4)`,
       [event, input.clientId ?? null, input.userId ?? null, input.ipHash ?? null],
     )
-  } catch (error) {
+  } catch {
     // Аудит не должен ломать авторизацию.
-    console.error('[mcp-oauth] audit insert failed', error)
+    console.error('[mcp-oauth] audit insert failed')
   }
 }
 
 export function hashMcpClientIp(request: Request): string | null {
-  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-  const ip = forwarded || request.headers.get('x-real-ip') || ''
-  return ip ? createHash('sha256').update(ip).digest('hex').slice(0, 32) : null
+  return rateLimitNetworkSubject(request.headers)
 }
 
 export async function cleanupMcpOAuth() {

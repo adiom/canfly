@@ -1,5 +1,13 @@
 import { dbQueryOne } from '@/lib/db'
 import { NextResponse } from 'next/server'
+import { createHash } from 'node:crypto'
+import { isIP } from 'node:net'
+
+export function rateLimitNetworkSubject(headers: Headers): string | null {
+  if (process.env.VERCEL !== '1') return null
+  const address = headers.get('x-vercel-forwarded-for')?.trim() ?? ''
+  return isIP(address) ? createHash('sha256').update(address).digest('hex').slice(0, 32) : null
+}
 
 export interface RateLimitOptions {
   /** Логическая группа лимита, напр. 'llm' или 'chat' */

@@ -1,24 +1,22 @@
 import { NextResponse } from 'next/server'
+import { readBoundedText } from '@/lib/http-body'
 
 /** OAuth-эндпоинты принимают form-urlencoded (стандарт) и JSON (отладка). */
 export async function readOAuthBody(request: Request): Promise<Record<string, unknown> | null> {
-  const contentType = (request.headers.get('content-type') ?? '').toLowerCase()
+  const contentType = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
 
   try {
-    if (contentType.includes('application/x-www-form-urlencoded')) {
-      const form = await request.formData()
-      const result: Record<string, string> = {}
-      for (const [key, value] of form.entries()) {
-        if (typeof value === 'string') result[key] = value
-      }
-      return result
+    if (contentType !== 'application/x-www-form-urlencoded' && contentType !== 'application/json') return null
+    const text = await readBoundedText(request, 32_768)
+    if (text === null) return null
+    if (contentType === 'application/x-www-form-urlencoded') {
+      const entries = [...new URLSearchParams(text)]
+      return new Set(entries.map(([key]) => key)).size === entries.length ? Object.fromEntries(entries) : null
     }
 
-    if (contentType.includes('application/json')) {
-      const json: unknown = await request.json()
-      if (json && typeof json === 'object' && !Array.isArray(json)) {
-        return json as Record<string, unknown>
-      }
+    const json: unknown = JSON.parse(text)
+    if (json && typeof json === 'object' && !Array.isArray(json)) {
+      return json as Record<string, unknown>
     }
   } catch {
     return null

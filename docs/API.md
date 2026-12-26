@@ -1,5 +1,7 @@
 # API Reference
 
+Актуальный внешний контракт: [REST API v1](api-v1.md) и [OpenAPI](openapi-v1.yaml).
+
 ## Auth
 
 | Метод | URL | Описание |

@@ -17,7 +17,6 @@ import * as chaptersDb from '@/lib/server/chapters'
 import * as seriesDb from '@/lib/server/series'
 import { changeReleaseGameLink } from '@/lib/server/games'
 import { changeReleasePlaceLink } from '@/lib/server/places'
-import { dbQuery } from '@/lib/db'
 import { parseAudioBlobMetadata } from '@/lib/server/audio-metadata'
 import { ChapterWriteError, chapterWriteMessages, type ChapterWriteResult } from '@/lib/studio/chapter-write'
 import type { ChapterLeaseGrant } from '@/lib/server/chapter-leases'
@@ -124,7 +123,7 @@ export async function createReleaseAction(formData: FormData) {
   const { user } = await requireAuth()
 
   const data = validateForm(releaseFormSchema, formData)
-  const release = await releasesDb.createRelease({
+  const release = await releasesDb.createOwnedRelease(user.id, {
     title: data.title,
     slug: data.slug,
     description: data.description,
@@ -138,13 +137,6 @@ export async function createReleaseAction(formData: FormData) {
     status: 'draft',
     show_in_catalog: data.show_in_catalog ?? true,
   })
-
-  if (release) {
-    await dbQuery(
-      `INSERT INTO release_collaborators (release_id, user_id, role) VALUES ($1, $2, 'owner'::collaborator_role)`,
-      [release.id, user.id],
-    )
-  }
 
   revalidatePath('/studio')
   if (release) redirect(`/studio/releases/${release.id}`)

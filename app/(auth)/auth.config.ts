@@ -10,6 +10,7 @@ import Twitter from 'next-auth/providers/twitter'
 
 import { dbQuery, dbQueryOne } from '@/lib/db'
 import { validateAndConsumeMagicToken } from '@/lib/server/magic-token'
+import { rateLimitNetworkSubject } from '@/lib/server/rate-limit'
 import type { UserProfile } from '@/lib/types'
 
 export type UserType = 'regular'
@@ -221,7 +222,7 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
     // чужим адресом выдавал полноценную сессию.
     Credentials({
       credentials: { token: {}, email: {}, via: {} },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         const rawToken = typeof credentials?.token === 'string' ? credentials.token.trim() : ''
         if (!rawToken) return null
 
@@ -234,11 +235,12 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
           // к адресу подбираются против всего пула активных токенов.
           expectedEmail: rawEmail || undefined,
           byLink: credentials?.via === 'link',
+          networkSubject: rateLimitNetworkSubject(request.headers),
         })
         if (!data) return null
 
         const user = await dbQueryOne<UserProfile>(
-          'SELECT id, email, display_name, login, handle FROM users WHERE id = $1 LIMIT 1',
+          'SELECT id, email, display_name, login, handle FROM users WHERE id = $1 AND is_deleted IS NOT TRUE LIMIT 1',
           [data.userId],
         )
         if (!user) return null
@@ -434,12 +436,12 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
               dbUser = await createUserWithReaderRole(null, user.name)
             }
 
-            if (dbUser) {
+            if (dbUser && !dbUser.is_deleted) {
               await linkOAuthAccount(dbUser.id, provider, providerAccountId, profileName, profileImage, profileUrl)
             }
           }
 
-          if (!dbUser) {
+          if (!dbUser || dbUser.is_deleted) {
             console.warn('[auth] signIn rejected: user not resolved', { provider })
             return false
           }
