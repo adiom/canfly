@@ -52,6 +52,7 @@ const nextConfig = {
   },
   logging: {
     serverFunctions: false,
+    incomingRequests: { ignore: [/^\/hi\//, /^\/oauth\//] },
   },
   async rewrites() {
     // Динамический сегмент с суффиксом ([slug].md, [slug].docx) в Next.js 16
@@ -126,6 +127,14 @@ const nextConfig = {
             key: 'Strict-Transport-Security',
             value: 'max-age=31536000; includeSubDomains',
           },
+        ],
+      },
+      {
+        source: '/:privateFlow(oauth|hi)/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: cspWithFrameAncestors("'none'", true) },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'Cache-Control', value: 'private, no-store' },
         ],
       },
       {

@@ -21,7 +21,7 @@ const cormorant = Cormorant_Garamond({
 })
 const ebGaramond = EB_Garamond({
   subsets: ['latin', 'cyrillic'],
-  weight: ['400', '500', '600', '700'],
+  weight: 'variable',
   style: ['normal', 'italic'],
   variable: '--font-ebgaramond',
   preload: false,

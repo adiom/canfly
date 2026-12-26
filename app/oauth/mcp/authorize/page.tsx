@@ -4,10 +4,10 @@ import { notFound, redirect } from 'next/navigation'
 import {
   mcpOAuthEnabled,
   mcpOAuthUserAllowed,
-  signMcpAuthorizationRequest,
   validateMcpAuthorization,
 } from '@/lib/server/mcp-oauth'
 import { getCurrentUser } from '@/lib/server/session'
+import { signOAuthConsent } from '@/lib/server/oauth-consent'
 import { consentMcpAuthorization } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -133,7 +133,7 @@ export default async function McpAuthorizePage({
     )
   }
 
-  const signed = signMcpAuthorizationRequest(validated.request)
+  const signed = signOAuthConsent('mcp', user.id, validated.request)
   if (!signed) {
     return (
       <ErrorState

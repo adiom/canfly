@@ -238,7 +238,7 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
         if (!data) return null
 
         const user = await dbQueryOne<UserProfile>(
-          'SELECT id, email, display_name, login, handle FROM users WHERE id = $1 LIMIT 1',
+          'SELECT id, email, display_name, login, handle FROM users WHERE id = $1 AND is_deleted IS NOT TRUE LIMIT 1',
           [data.userId],
         )
         if (!user) return null
@@ -434,12 +434,12 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
               dbUser = await createUserWithReaderRole(null, user.name)
             }
 
-            if (dbUser) {
+            if (dbUser && !dbUser.is_deleted) {
               await linkOAuthAccount(dbUser.id, provider, providerAccountId, profileName, profileImage, profileUrl)
             }
           }
 
-          if (!dbUser) {
+          if (!dbUser || dbUser.is_deleted) {
             console.warn('[auth] signIn rejected: user not resolved', { provider })
             return false
           }

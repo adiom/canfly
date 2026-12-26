@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation'
 import type { PublicRole, SystemRole } from '@/lib/types'
 import type { SessionUser } from '@/lib/server/session'
 import { ChapterWriteError } from '@/lib/studio/chapter-write'
+import { getReleaseCollaboratorRole } from '@/lib/server/releases'
 
 export interface StudioSession {
   user: SessionUser
@@ -48,14 +49,7 @@ export async function requireReleaseOwnership(releaseId: string): Promise<Owners
     return { session, releaseId }
   }
 
-  const link = await dbQueryOne<{ role: string }>(
-    `SELECT role FROM release_collaborators
-     WHERE release_id = $1 AND user_id = $2
-     LIMIT 1`,
-    [releaseId, session.user.id],
-  )
-
-  if (!link || link.role !== 'owner') redirect('/studio')
+  if (await getReleaseCollaboratorRole(releaseId, session.user.id) !== 'owner') redirect('/studio')
 
   return { session, releaseId }
 }
@@ -88,14 +82,7 @@ export async function getReleaseViewer(releaseId: string): Promise<{
   if (!session) return { session: null, canViewDraft: false, canEdit: false }
   if (session.isAdmin) return { session, canViewDraft: true, canEdit: true }
 
-  const link = await dbQueryOne<{ role: 'owner' | 'editor' | 'viewer' }>(
-    `SELECT role FROM release_collaborators
-     WHERE release_id = $1 AND user_id = $2
-     LIMIT 1`,
-    [releaseId, session.user.id],
-  )
-
-  const role = link?.role ?? null
+  const role = await getReleaseCollaboratorRole(releaseId, session.user.id)
   return {
     session,
     canViewDraft: role === 'owner' || role === 'editor',

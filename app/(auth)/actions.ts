@@ -3,6 +3,9 @@
 import { randomBytes, randomInt } from 'node:crypto'
 import { z } from 'zod'
 import { dbQuery, dbQueryOne } from '@/lib/db'
+import { headers } from 'next/headers'
+import { checkRateLimit, rateLimitNetworkSubject } from '@/lib/server/rate-limit'
+import { storedMagicToken } from '@/lib/server/magic-token'
 
 const POSTMARK_API_URL = 'https://api.postmarkapp.com/email'
 
@@ -90,6 +93,12 @@ export const createMagicLink = async (
     const validated = emailSchema.parse({ email: formData.get('email') })
     const { email } = validated
 
+    const limited = await checkRateLimit({
+      bucket: 'magic-link-send', subject: rateLimitNetworkSubject(await headers()) ?? 'shared',
+      limit: 20, windowSeconds: 60,
+    })
+    if (!limited.allowed) return { status: 'failed', message: 'Слишком много запросов. Попробуйте позже.' }
+
     await dbQuery(
       `DELETE FROM magic_tokens
        WHERE email = $1 AND expires_at < NOW()`,
@@ -112,11 +121,14 @@ export const createMagicLink = async (
     const token = randomInt(10_000_000, 100_000_000).toString()
     const linkToken = randomBytes(32).toString('hex')
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000)
+    const storedCode = storedMagicToken(token, email)
+    const storedLink = storedMagicToken(linkToken)
+    if (!storedCode || !storedLink) return { status: 'failed', message: 'Вход временно недоступен.' }
 
     await dbQuery(
       `INSERT INTO magic_tokens (token, link_token, email, expires_at)
        VALUES ($1, $2, $3, $4)`,
-      [token, linkToken, email, expiresAt],
+      [storedCode, storedLink, email, expiresAt],
     )
 
     const baseUrl =
@@ -127,15 +139,10 @@ export const createMagicLink = async (
     const destination = formData.get('redirect') === '/profile/reading' ? '?continue=reading' : ''
     const magicLinkUrl = `${baseUrl}/hi/${linkToken}${destination}`
 
-    if (process.env.NODE_ENV === 'development') {
-      console.log(`[magic-link] Код для ${email}: ${token}`)
-      console.log(`[magic-link] Ссылка: ${magicLinkUrl}`)
-    }
-
     try {
       await sendMagicLinkEmail({ email, magicLinkUrl, token })
-    } catch (emailError) {
-      console.error('[magic-link] Ошибка отправки email:', emailError)
+    } catch {
+      console.error('[magic-link] Ошибка отправки email')
       return {
         status: 'failed',
         message: 'Код создан, но письмо не удалось отправить. Попробуйте позже.',
@@ -144,16 +151,14 @@ export const createMagicLink = async (
 
     return {
       status: 'success',
-      message: process.env.NODE_ENV === 'development'
-        ? 'Код создан (смотри консоль) + отправлен на email'
-        : 'Ссылка отправлена на ваш email',
+      message: 'Ссылка отправлена на ваш email',
     }
   } catch (error) {
     if (error instanceof z.ZodError) {
       return { status: 'invalid_data', message: 'Некорректный email' }
     }
 
-    console.error('[magic-link] Ошибка создания:', error)
+    console.error('[magic-link] Ошибка создания')
     return { status: 'failed', message: 'Внутренняя ошибка сервера' }
   }
 }

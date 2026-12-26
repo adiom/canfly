@@ -1,0 +1,294 @@
+openapi: 3.1.0
+info:
+  title: Canfly REST API
+  version: 1.0.0
+  description: Метаданные опубликованных релизов и изданий; управление черновиками владельца. Подключение описано в api-v1.md.
+servers: [{ url: / }]
+paths:
+  /api/v1/releases:
+    get:
+      operationId: listPublishedReleases
+      parameters: &pageParams [{ $ref: '#/components/parameters/Limit' }, { $ref: '#/components/parameters/Cursor' }]
+      responses:
+        '200': &releasePage
+          description: Страница релизов
+          content: { application/json: { schema: { $ref: '#/components/schemas/ReleasePage' } } }
+        default: &failure { $ref: '#/components/responses/Error' }
+  /api/v1/releases/{releaseId}:
+    parameters: &releaseId [{ $ref: '#/components/parameters/ReleaseId' }]
+    get:
+      operationId: getPublishedRelease
+      responses:
+        '200': &release
+          description: Метаданные релиза
+          content: &releaseContent { application/json: { schema: { $ref: '#/components/schemas/Release' } } }
+        default: *failure
+  /api/v1/releases/{releaseId}/editions:
+    parameters: *releaseId
+    get:
+      operationId: listPublishedEditions
+      parameters: *pageParams
+      responses:
+        '200': &editionPage
+          description: Страница изданий
+          content: { application/json: { schema: { $ref: '#/components/schemas/EditionPage' } } }
+        default: *failure
+  /api/v1/editions/{editionId}:
+    parameters: [{ $ref: '#/components/parameters/EditionId' }]
+    get:
+      operationId: getPublishedEdition
+      responses:
+        '200': &edition
+          description: Метаданные издания
+          content: &editionContent { application/json: { schema: { $ref: '#/components/schemas/Edition' } } }
+        default: *failure
+  /api/v1/me:
+    get:
+      operationId: getMe
+      security: &read [{ StudioOAuth: ['canfly:studio:read'] }]
+      responses:
+        '200':
+          description: Текущий автор
+          content: { application/json: { schema: { $ref: '#/components/schemas/Me' } } }
+        default: *failure
+  /api/v1/me/releases:
+    get:
+      operationId: listOwnedReleases
+      security: *read
+      parameters: *pageParams
+      responses: { '200': *releasePage, default: *failure }
+    post:
+      operationId: createDraftRelease
+      security: &write [{ StudioOAuth: ['canfly:studio:read', 'canfly:studio:write'] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReleaseCreate' } } }
+      responses:
+        '201':
+          description: Создан черновик релиза
+          content: *releaseContent
+          headers: &location { Location: { schema: { type: string }, description: Путь созданного ресурса } }
+        default: *failure
+  /api/v1/me/releases/{releaseId}:
+    parameters: *releaseId
+    get:
+      operationId: getOwnedRelease
+      security: *read
+      responses: { '200': *release, default: *failure }
+    patch:
+      operationId: patchDraftRelease
+      security: *write
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ReleasePatch' } } }
+      responses: { '200': *release, default: *failure }
+  /api/v1/me/releases/{releaseId}/editions:
+    parameters: *releaseId
+    get:
+      operationId: listOwnedEditions
+      security: *read
+      parameters: *pageParams
+      responses: { '200': *editionPage, default: *failure }
+    post:
+      operationId: createDraftEdition
+      security: *write
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EditionCreate' } } }
+      responses:
+        '201':
+          description: Создан черновик издания
+          content: *editionContent
+          headers: *location
+        default: *failure
+  /api/v1/me/releases/{releaseId}/editions/{editionId}:
+    parameters: [{ $ref: '#/components/parameters/ReleaseId' }, { $ref: '#/components/parameters/EditionId' }]
+    get:
+      operationId: getOwnedEdition
+      security: *read
+      responses: { '200': *edition, default: *failure }
+    patch:
+      operationId: patchDraftEdition
+      security: *write
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EditionPatch' } } }
+      responses: { '200': *edition, default: *failure }
+  /api/oauth/studio/token:
+    post:
+      operationId: exchangeStudioCode
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id, grant_type, redirect_uri, code, code_verifier]
+              properties:
+                client_id: &clientId { const: canfly-external-studio }
+                grant_type: { const: authorization_code }
+                redirect_uri: { type: string, format: uri }
+                resource: { type: string, format: uri }
+                code: { type: string }
+                code_verifier: { type: string, minLength: 43, maxLength: 128 }
+      responses:
+        '200':
+          description: Studio-токен на 900 секунд, без refresh-токена
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type, expires_in, scope]
+                properties:
+                  access_token: { type: string }
+                  token_type: { const: Bearer }
+                  expires_in: { const: 900 }
+                  scope: { type: string }
+        default: { description: Ошибка OAuth (error) или превышен лимит (429) }
+  /api/oauth/studio/revoke:
+    post:
+      operationId: revokeStudioToken
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [client_id, token]
+              properties:
+                client_id: *clientId
+                token: { type: string }
+                token_type_hint: { const: access_token }
+      responses:
+        '200': { description: Запрос обработан, в том числе для неизвестного или уже отозванного токена }
+        default: { description: Ошибка OAuth (error) или превышен лимит (429) }
+components:
+  securitySchemes:
+    StudioOAuth:
+      type: oauth2
+      description: Публичный клиент canfly-external-studio, authorization code + PKCE S256 без refresh. Отзыв POST /api/oauth/studio/revoke.
+      flows:
+        authorizationCode:
+          authorizationUrl: /oauth/studio/authorize
+          tokenUrl: /api/oauth/studio/token
+          scopes:
+            'canfly:studio:read': Чтение своих релизов и изданий
+            'canfly:studio:write': Создание и частичное обновление своих черновиков
+  parameters:
+    ReleaseId: { name: releaseId, in: path, required: true, schema: { type: string, format: uuid } }
+    EditionId: { name: editionId, in: path, required: true, schema: { type: string, format: uuid } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    Cursor: { name: cursor, in: query, schema: { type: string }, description: Непрозрачное значение next_cursor }
+  responses:
+    Error:
+      description: Ошибка REST. 400 — параметры или тело; 401 — недействительный токен; 403 — scope; 404 — ресурс отсутствует или закрыт; 409 — черновик или слаг; 415 — нужен JSON; 429 — лимит; 500 — сервер.
+      headers:
+        Retry-After: { description: Секунды до сброса (429), schema: { type: integer } }
+        WWW-Authenticate: { description: Запрос Bearer-токена (401), schema: { type: string } }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [code]
+                properties:
+                  code: { enum: [invalid_id, invalid_body, invalid_pagination, invalid_token, insufficient_scope, not_found, draft_required, slug_conflict, json_required, rate_limited, internal_error] }
+  schemas:
+    Me:
+      type: object
+      required: [id, display_name, handle, scopes]
+      properties:
+        id: &uuid { type: string, format: uuid }
+        display_name: { type: string }
+        handle: &nullableText { type: [string, 'null'] }
+        scopes: { type: array, items: { enum: ['canfly:studio:read', 'canfly:studio:write'] } }
+    ReleasePatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300 }
+        slug: &slug { type: string, maxLength: 160, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }
+        description: { type: [string, 'null'], maxLength: 8000 }
+        annotation: { type: [string, 'null'], maxLength: 4000 }
+        genre: { type: [string, 'null'], maxLength: 200 }
+        isbn: { type: [string, 'null'], maxLength: 40 }
+        release_date: { type: [string, 'null'], format: date }
+        cover_image: &httpsUrl { type: [string, 'null'], format: uri, pattern: '^https://', maxLength: 2048 }
+        show_in_catalog: { type: boolean }
+        authors:
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            required: [name, role]
+            additionalProperties: false
+            properties: { name: { type: string, maxLength: 200 }, role: { type: string, maxLength: 100 } }
+    ReleaseCreate:
+      allOf: [{ $ref: '#/components/schemas/ReleasePatch' }, { required: [title, slug] }]
+    EditionPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        format: &format { enum: [book, comic, audiobook, audiorelease, album, magazine, digital, artwork] }
+        slug: *slug
+        platform: { type: [string, 'null'], maxLength: 200 }
+        external_url: *httpsUrl
+        artwork_url: *httpsUrl
+        quality_tier: &tier { enum: [draft, standard, premium] }
+        is_primary: { type: boolean }
+    EditionCreate:
+      allOf: [{ $ref: '#/components/schemas/EditionPatch' }, { required: [format] }]
+    Release:
+      type: object
+      required: [id, title, slug, description, annotation, genre, isbn, release_date, cover_image, authors, status]
+      properties:
+        id: *uuid
+        title: { type: string }
+        slug: { type: string }
+        description: *nullableText
+        annotation: *nullableText
+        genre: *nullableText
+        isbn: *nullableText
+        release_date: *nullableText
+        cover_image: *nullableText
+        authors:
+          type: array
+          items:
+            type: object
+            required: [name, role]
+            properties: { name: { type: string }, role: { type: string } }
+        status: &status { enum: [draft, published, archived] }
+        path: { type: string, description: Только публичный ответ }
+        show_in_catalog: { type: boolean, description: Только ответ владельцу }
+    Edition:
+      type: object
+      required: [id, release_id, slug, format, platform, quality_tier, is_primary, status]
+      properties:
+        id: *uuid
+        release_id: *uuid
+        slug: { type: string }
+        format: *format
+        platform: *nullableText
+        quality_tier: *tier
+        is_primary: { type: boolean }
+        status: *status
+        path: { type: string, description: Только публичный ответ }
+        external_url: *nullableText
+        artwork_url: *nullableText
+    ReleasePage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Release' } }
+        next_cursor: *nullableText
+    EditionPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Edition' } }
+        next_cursor: *nullableText

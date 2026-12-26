@@ -1,5 +1,6 @@
 import { dbQuery, dbQueryOne, dbUpdatePartial, withTransaction } from '@/lib/db'
 import type { UpdatableColumn } from '@/lib/db'
+import type { PoolClient } from 'pg'
 import {
   assertNoActiveChapterLeases,
   lockChapterLeaseRows,
@@ -131,39 +132,34 @@ export async function listEditionsByAuthorWithRelease(userId: string) {
 
 const MAX_SLUG_ATTEMPTS = 50
 
+export class EditionSlugConflict extends Error {}
+
 /**
  * Слаг издания собирается из слага релиза: `{release-slug}-0`, `-1`, `-2`… .
  * Раньше база слага не зависела от релиза (`web-book`, `comic`), а уникальность
  * глобальная — поэтому копился хвост `web-book-2/3/…`, а MCP-тул без слага
  * плодил публичные адреса вида `/vvvvv/edition-7`.
- */
-async function fetchReleaseSlugForEdition(releaseId: string): Promise<string> {
-  const release = await dbQueryOne<{ slug: string }>(
-    `SELECT slug FROM releases WHERE id = $1 LIMIT 1`,
-    [releaseId],
-  )
-  if (!release) throw new Error('Релиз не найден')
-  return release.slug
-}
-
-/**
+ *
  * Вставка с подбором слага. `ON CONFLICT (slug) DO NOTHING` делает попытку
  * атомарной: параллельное создание изданий одного релиза больше не роняет
  * запрос через unique_violation, а просто берёт следующий номер.
  */
-export async function createEdition(data: EditionCreateInput) {
+export async function createEdition(data: EditionCreateInput, options: { client?: PoolClient; exactSlug?: boolean } = {}) {
   const explicitSlug = data.slug?.trim()
-  const baseSlug = explicitSlug || (await fetchReleaseSlugForEdition(data.release_id))
-  const startIndex = explicitSlug
-    ? 0
-    : await countEditionsOfRelease(data.release_id)
-
-  return withTransaction(async (client) => {
+  const insert = async (client: PoolClient) => {
     // deleteRelease держит тот же lock: новое издание не появится между
     // проверкой полного состава релиза и удалением.
     await lockReleaseComposition(client, data.release_id)
 
-    for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt++) {
+    const generated = explicitSlug ? null : (await client.query<{ slug: string; count: number }>(
+      `SELECT r.slug, (SELECT count(*)::integer FROM editions WHERE release_id = r.id) AS count
+       FROM releases r WHERE r.id = $1`, [data.release_id],
+    )).rows[0]
+    const baseSlug = explicitSlug || generated?.slug
+    if (!baseSlug) throw new Error('Релиз не найден')
+    const startIndex = generated?.count ?? 0
+
+    for (let attempt = 0; attempt < (explicitSlug && options.exactSlug ? 1 : MAX_SLUG_ATTEMPTS); attempt++) {
       const candidate = explicitSlug && attempt === 0
         ? explicitSlug
         : `${baseSlug}-${startIndex + attempt}`
@@ -188,16 +184,9 @@ export async function createEdition(data: EditionCreateInput) {
       if (inserted) return inserted
     }
 
-    throw new Error(`Не удалось подобрать слаг издания для «${baseSlug}»`)
-  })
-}
-
-async function countEditionsOfRelease(releaseId: string): Promise<number> {
-  const row = await dbQueryOne<{ count: number }>(
-    `SELECT (COUNT(*))::integer AS count FROM editions WHERE release_id = $1`,
-    [releaseId],
-  )
-  return row?.count ?? 0
+    throw new EditionSlugConflict(`Не удалось подобрать слаг издания для «${baseSlug}»`)
+  }
+  return options.client ? insert(options.client) : withTransaction(insert)
 }
 
 /**
@@ -240,11 +229,13 @@ const editionUpdatable: Record<string, UpdatableColumn> = {
  * выставлял все колонки сразу, поэтому сохранение настроек издания (где
  * is_primary не передаётся) сбрасывало флаг основного издания в false.
  */
-export async function updateEdition(id: string, data: EditionUpdateInput) {
+export async function updateEdition(id: string, data: EditionUpdateInput, options: { client?: PoolClient; exactSlug?: boolean } = {}) {
   const patch: EditionUpdateInput = { ...data }
 
   const requestedSlug = data.slug?.trim()
-  if (requestedSlug) {
+  if (requestedSlug && options.exactSlug) {
+    patch.slug = requestedSlug
+  } else if (requestedSlug) {
     const current = await fetchEditionById(id)
     if (!current) throw new Error('Edition not found')
     patch.slug = requestedSlug === current.slug
@@ -260,6 +251,7 @@ export async function updateEdition(id: string, data: EditionUpdateInput) {
     data: patch as Record<string, unknown>,
     columns: editionUpdatable,
     returning: editionColumns,
+    client: options.client,
   })
 }
 

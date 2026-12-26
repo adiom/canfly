@@ -1,5 +1,6 @@
 import { dbQuery, dbQueryOne, dbUpdatePartial, withTransaction } from '@/lib/db'
 import type { UpdatableColumn } from '@/lib/db'
+import type { PoolClient } from 'pg'
 import { generateSlug } from '@/lib/slug-utils'
 import {
   assertNoActiveChapterLeases,
@@ -50,12 +51,14 @@ export async function fetchReleaseBySlug(slug: string) {
   )
 }
 
+export class ReleaseSlugConflict extends Error {}
+
 /**
  * Создание релиза. Если slug передан явно (Studio), конфликт остаётся ошибкой:
  * автор должен увидеть, что адрес занят. Если slug не передан (MCP), основа
  * генерируется из title, а при конфликте добавляется числовой суффикс.
  */
-export async function createRelease(data: Record<string, unknown>) {
+export async function createRelease(data: Record<string, unknown>, client?: PoolClient) {
   const explicitSlug = typeof data.slug === 'string' ? data.slug.trim() : ''
   const baseSlug = explicitSlug ||
     generateSlug(String(data.title ?? '')).trim() ||
@@ -65,7 +68,7 @@ export async function createRelease(data: Record<string, unknown>) {
 
   for (let attempt = 0; attempt < attempts; attempt++) {
     const slug = attempt === 0 ? baseSlug : `${baseSlug}-${attempt + 1}`
-    const row = await dbQueryOne<Release>(
+    const sql =
       `INSERT INTO releases (
         title, slug, description, cover_image, genre,
         release_date, isbn, authors, annotation, editor_notes,
@@ -76,26 +79,46 @@ export async function createRelease(data: Record<string, unknown>) {
         $11::release_status, $12
       )
       ON CONFLICT (slug) DO NOTHING
-      RETURNING ${releaseColumns}`,
-      [
-        data.title,
-        slug,
-        data.description ?? null,
-        data.cover_image ?? null,
-        data.genre ?? null,
-        data.release_date ?? null,
-        data.isbn ?? null,
-        JSON.stringify(data.authors ?? []),
-        data.annotation ?? null,
-        data.editor_notes ?? null,
-        data.status ?? 'draft',
-        data.show_in_catalog ?? true,
-      ],
-    )
+      RETURNING ${releaseColumns}`
+    const values = [
+      data.title,
+      slug,
+      data.description ?? null,
+      data.cover_image ?? null,
+      data.genre ?? null,
+      data.release_date ?? null,
+      data.isbn ?? null,
+      JSON.stringify(data.authors ?? []),
+      data.annotation ?? null,
+      data.editor_notes ?? null,
+      data.status ?? 'draft',
+      data.show_in_catalog ?? true,
+    ]
+    const row = client ? (await client.query<Release>(sql, values)).rows[0] : await dbQueryOne<Release>(sql, values)
     if (row) return row
   }
 
-  throw new Error(`Не удалось подобрать свободный slug для «${baseSlug}»`)
+  throw new ReleaseSlugConflict(`Не удалось подобрать свободный slug для «${baseSlug}»`)
+}
+
+export async function createOwnedRelease(userId: string, data: Record<string, unknown>, client?: PoolClient) {
+  const insert = async (tx: PoolClient) => {
+    const release = await createRelease({ ...data, status: 'draft' }, tx)
+    await tx.query(
+      `INSERT INTO release_collaborators (release_id, user_id, role) VALUES ($1, $2, 'owner')`,
+      [release.id, userId],
+    )
+    return release
+  }
+  return client ? insert(client) : withTransaction(insert)
+}
+
+export async function getReleaseCollaboratorRole(releaseId: string, userId: string, client?: PoolClient) {
+  const sql = `SELECT role FROM release_collaborators WHERE release_id = $1 AND user_id = $2 ${client ? 'FOR SHARE' : ''}`
+  type Row = { role: 'owner' | 'editor' | 'viewer' }
+  const args = [releaseId, userId]
+  const row = client ? (await client.query<Row>(sql, args)).rows[0] : await dbQueryOne<Row>(sql, args)
+  return row?.role ?? null
 }
 
 const releaseUpdatable: Record<string, UpdatableColumn> = {
@@ -118,13 +141,14 @@ const releaseUpdatable: Record<string, UpdatableColumn> = {
 }
 
 /** Частичный апдейт: непереданные поля сохраняют текущее значение. */
-export async function updateRelease(id: string, data: Record<string, unknown>) {
+export async function updateRelease(id: string, data: Record<string, unknown>, client?: PoolClient) {
   return dbUpdatePartial<Release>({
     table: 'releases',
     id,
     data,
     columns: releaseUpdatable,
     returning: releaseColumns,
+    client,
   })
 }
 
