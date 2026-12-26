@@ -230,19 +230,29 @@ components:
     ReleaseCreate:
       allOf: [{ $ref: '#/components/schemas/ReleasePatch' }, { required: [title, slug] }]
     EditionPatch:
+      description: Формат издания после создания не меняется; поле `format` отклоняется.
       type: object
       additionalProperties: false
       minProperties: 1
       properties:
-        format: &format { enum: [book, comic, audiobook, audiorelease, album, magazine, digital, artwork] }
         slug: *slug
-        platform: { type: [string, 'null'], maxLength: 200 }
+        platform: &platform { type: [string, 'null'], maxLength: 200 }
         external_url: *httpsUrl
         artwork_url: *httpsUrl
         quality_tier: &tier { enum: [draft, standard, premium] }
         is_primary: { type: boolean }
     EditionCreate:
-      allOf: [{ $ref: '#/components/schemas/EditionPatch' }, { required: [format] }]
+      type: object
+      additionalProperties: false
+      required: [format]
+      properties:
+        format: &format { enum: [book, comic, audiobook, audiorelease, album, magazine, digital, artwork] }
+        slug: *slug
+        platform: *platform
+        external_url: *httpsUrl
+        artwork_url: *httpsUrl
+        quality_tier: *tier
+        is_primary: { type: boolean }
     Release:
       type: object
       required: [id, title, slug, description, annotation, genre, isbn, release_date, cover_image, authors, status]

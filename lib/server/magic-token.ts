@@ -25,7 +25,15 @@ interface ConsumeOptions {
   expectedEmail?: string
   /** true — искать по link_token (вход по ссылке), иначе по 8-значному коду */
   byLink?: boolean
+  /**
+   * Хеш сетевого адреса из `rateLimitNetworkSubject`. Без него сетевой лимит
+   * не применяется: общий бакет позволил бы чужим промахам закрыть вход всем.
+   */
+  networkSubject?: string | null
 }
+
+/** Сколько вводов кода допускается с одного сетевого адреса за минуту */
+export const MAX_MAGIC_CODES_PER_NETWORK = 30
 
 /**
  * Проверяет и **гасит** magic-токен. Единственная точка, где токен превращается
@@ -41,13 +49,18 @@ export async function validateAndConsumeMagicToken(
 ): Promise<MagicTokenData | null> {
   if (!token) return null
 
-  const { expectedEmail, byLink = false } = options
+  const { expectedEmail, byLink = false, networkSubject } = options
   if (byLink ? !/^[0-9a-f]{64}$/i.test(token) : !expectedEmail || !/^\d{8}$/.test(token)) return null
-  const limit = await checkRateLimit({
-    bucket: 'magic-code-verify', subject: 'global', limit: 300, windowSeconds: 60,
-  })
-  if (!limit.allowed) return null
+  // Ссылка несёт 256 бит случайности: подбор нереален, поэтому вход по ссылке
+  // не лимитируется вовсе. Общий для всех бакет здесь недопустим — достаточно
+  // потока неверных кодов, чтобы никто не смог войти.
   if (!byLink && expectedEmail) {
+    if (networkSubject) {
+      const networkLimit = await checkRateLimit({
+        bucket: 'magic-code-network', subject: networkSubject, limit: MAX_MAGIC_CODES_PER_NETWORK, windowSeconds: 60,
+      })
+      if (!networkLimit.allowed) return null
+    }
     const emailLimit = await checkRateLimit({
       bucket: 'magic-code-email', subject: createHash('sha256').update(expectedEmail).digest('hex'),
       limit: MAX_MAGIC_ATTEMPTS, windowSeconds: 60,

@@ -5,7 +5,7 @@ import { STUDIO_CLIENT_ID } from '@/lib/oauth-clients'
 import { editionFormatSchema } from '@/lib/schemas/studio'
 import { STUDIO_READ, STUDIO_READ_WRITE, type StudioTokenRequest } from '@/lib/schemas/studio-oauth'
 import { createEdition } from '@/lib/server/editions'
-import { storedMagicToken, validateAndConsumeMagicToken } from '@/lib/server/magic-token'
+import { MAX_MAGIC_ATTEMPTS, MAX_MAGIC_CODES_PER_NETWORK, storedMagicToken, validateAndConsumeMagicToken } from '@/lib/server/magic-token'
 import {
   authenticateMcpOAuthToken, exchangeMcpToken, hashMcpSecret, issueMcpAuthorizationCode,
   mcpPkceChallenge, registerMcpClient, revokeMcpOAuthToken, validateMcpAuthorization,
@@ -224,6 +224,61 @@ test.describe('REST v1 на PostgreSQL', () => {
       await dbQuery('UPDATE users SET is_deleted = TRUE WHERE id = $1', [user.id])
       expect(await validateAndConsumeMagicToken(link, { byLink: true })).toBeNull()
       expect(await validateAndConsumeMagicToken(code, { expectedEmail: user.email })).toBeNull()
+    } finally {
+      await dbQuery('DELETE FROM magic_tokens WHERE email = $1', [user.email])
+      await dbQuery('DELETE FROM users WHERE id = $1', [user.id])
+    }
+  })
+
+  async function magicToken(email: string) {
+    const code = String(10_000_000 + Math.floor(Math.random() * 90_000_000))
+    const link = randomBytes(32).toString('hex')
+    await dbQuery(`INSERT INTO magic_tokens (token, link_token, email, expires_at) VALUES ($1, $2, $3, NOW() + INTERVAL '5 minutes')`,
+      [storedMagicToken(code, email), storedMagicToken(link), email])
+    return { code, link }
+  }
+
+  /** Неверные коды для случайных адресов, не больше лимита на один адрес. */
+  async function failedCodes(total: number, networkSubject?: string) {
+    for (let sent = 0; sent < total;) {
+      const email = `${randomUUID()}@example.test`
+      for (let attempt = 0; attempt < MAX_MAGIC_ATTEMPTS && sent < total; attempt++, sent++) {
+        expect(await validateAndConsumeMagicToken('00000000', { expectedEmail: email, networkSubject })).toBeNull()
+      }
+    }
+  }
+
+  test('поток неверных кодов не закрывает вход остальным пользователям', async () => {
+    const user = await author()
+    try {
+      const first = await magicToken(user.email)
+      // Прежний общий бакет закрывался после 300 попыток в минуту на весь сайт.
+      await failedCodes(305)
+      expect(await validateAndConsumeMagicToken(first.link, { byLink: true })).toEqual({ userId: user.id, email: user.email })
+      const second = await magicToken(user.email)
+      expect(await validateAndConsumeMagicToken(second.code, { expectedEmail: user.email }))
+        .toEqual({ userId: user.id, email: user.email })
+    } finally {
+      await dbQuery('DELETE FROM magic_tokens WHERE email = $1', [user.email])
+      await dbQuery('DELETE FROM users WHERE id = $1', [user.id])
+    }
+  })
+
+  test('сетевой лимит кодов касается только своего адреса и не трогает ссылки', async () => {
+    const user = await author()
+    const attacker = `test-${randomUUID()}`
+    try {
+      await failedCodes(MAX_MAGIC_CODES_PER_NETWORK, attacker)
+      const first = await magicToken(user.email)
+      expect(await validateAndConsumeMagicToken(first.code, { expectedEmail: user.email, networkSubject: attacker })).toBeNull()
+      // Отказ по лимиту не тратит токен и не засчитывается как неверный ввод.
+      expect(await dbQueryOne('SELECT used, attempts FROM magic_tokens WHERE email = $1', [user.email]))
+        .toEqual({ used: false, attempts: 0 })
+      expect(await validateAndConsumeMagicToken(first.link, { byLink: true, networkSubject: attacker }))
+        .toEqual({ userId: user.id, email: user.email })
+      const second = await magicToken(user.email)
+      expect(await validateAndConsumeMagicToken(second.code, { expectedEmail: user.email, networkSubject: `test-${randomUUID()}` }))
+        .toEqual({ userId: user.id, email: user.email })
     } finally {
       await dbQuery('DELETE FROM magic_tokens WHERE email = $1', [user.email])
       await dbQuery('DELETE FROM users WHERE id = $1', [user.id])

@@ -10,6 +10,7 @@ import Twitter from 'next-auth/providers/twitter'
 
 import { dbQuery, dbQueryOne } from '@/lib/db'
 import { validateAndConsumeMagicToken } from '@/lib/server/magic-token'
+import { rateLimitNetworkSubject } from '@/lib/server/rate-limit'
 import type { UserProfile } from '@/lib/types'
 
 export type UserType = 'regular'
@@ -221,7 +222,7 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
     // чужим адресом выдавал полноценную сессию.
     Credentials({
       credentials: { token: {}, email: {}, via: {} },
-      async authorize(credentials) {
+      async authorize(credentials, request) {
         const rawToken = typeof credentials?.token === 'string' ? credentials.token.trim() : ''
         if (!rawToken) return null
 
@@ -234,6 +235,7 @@ export function createAuthConfig(request?: NextRequest): NextAuthConfig {
           // к адресу подбираются против всего пула активных токенов.
           expectedEmail: rawEmail || undefined,
           byLink: credentials?.via === 'link',
+          networkSubject: rateLimitNetworkSubject(request.headers),
         })
         if (!data) return null
 

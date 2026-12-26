@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { readBoundedText } from '@/lib/http-body'
 import { STUDIO_CLIENT_ID } from '@/lib/oauth-clients'
-import { editionCreateSchema, releaseCreateSchema, releasePageSchema, releasePatchSchema } from '@/lib/schemas/release-api'
+import { editionCreateSchema, editionPatchSchema, releaseCreateSchema, releasePageSchema, releasePatchSchema } from '@/lib/schemas/release-api'
 import { STUDIO_READ, STUDIO_READ_WRITE, studioAuthorizationSchema, studioRedirectSchema } from '@/lib/schemas/studio-oauth'
 import { signOAuthConsent, verifyOAuthConsent } from '@/lib/server/oauth-consent'
 
@@ -19,6 +19,15 @@ test('принимает восемь форматов и отклоняет п�
     expect(releasePatchSchema.safeParse(input).success).toBe(false)
   }
   expect(releaseCreateSchema.safeParse({ title: 'Релиз', slug: 'fixture', release_date: '0000-01-01' }).success).toBe(false)
+})
+
+test('не даёт сменить формат существующего издания', () => {
+  for (const format of editionCreateSchema.shape.format.options) {
+    expect(editionPatchSchema.safeParse({ format }).success).toBe(false)
+    expect(editionPatchSchema.safeParse({ format, platform: 'Canfly' }).success).toBe(false)
+  }
+  expect(editionPatchSchema.parse({ platform: 'Canfly', is_primary: true })).toEqual({ platform: 'Canfly', is_primary: true })
+  expect(editionPatchSchema.safeParse({}).success).toBe(false)
   expect(releasePatchSchema.parse({ show_in_catalog: false, annotation: null })).toEqual({ show_in_catalog: false, annotation: null })
 })
 

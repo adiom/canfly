@@ -99,6 +99,11 @@ test.describe('внешний клиент Studio', () => {
       expect(editionDetail.headers()['content-type']).toContain('application/json')
       expect(editionDetail.status()).toBe(200)
       expect((await request.patch(edition.headers().location, { headers, data: { platform: 'Canfly' } })).status()).toBe(200)
+      // Формат задаётся только при создании: смена превратила бы главы в страницы или треки.
+      const formatChange = await request.patch(edition.headers().location, { headers, data: { format: 'comic' } })
+      expect(formatChange.status()).toBe(400)
+      expect(await formatChange.json()).toEqual({ error: { code: 'invalid_body' } })
+      expect(await (await request.get(edition.headers().location, { headers })).json()).toMatchObject({ format: 'artwork', platform: 'Canfly' })
 
       await page.goto('/studio/new')
       await page.getByRole('button', { name: /^Релиз/ }).click()

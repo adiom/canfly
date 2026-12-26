@@ -33,7 +33,10 @@ export const editionCreateSchema = z.object({
 }).strict()
 
 export const releasePatchSchema = releaseCreateSchema.partial().refine(value => Object.keys(value).length > 0)
-export const editionPatchSchema = editionCreateSchema.partial().refine(value => Object.keys(value).length > 0)
+// Формат издания задаётся только при создании: Studio его не меняет, а смена
+// у издания с главами превратила бы HTML-главы в «страницы» или «треки».
+export const editionPatchSchema = editionCreateSchema.omit({ format: true }).partial()
+  .refine(value => Object.keys(value).length > 0)
 
 export const uuidSchema = z.string().uuid().transform(value => value.toLowerCase())
 export const releasePageSchema = z.object({
