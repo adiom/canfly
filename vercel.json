@@ -1,8 +1,7 @@
 {
   "git": {
     "deploymentEnabled": {
-      "refactor/phase-2": false,
-      "feat/canfly-api-v1": false
+      "refactor/phase-2": false
     }
   },
   "crons": [
